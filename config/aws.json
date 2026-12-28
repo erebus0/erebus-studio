@@ -1,0 +1,13 @@
+{
+  "region": "ap-south-1",
+  "account_id": "369546572267",
+  "bucket": "erebus-studio-publisher-369546572267",
+  "lambda_function": "erebus-studio-publish-due",
+  "lambda_arn": "arn:aws:lambda:ap-south-1:369546572267:function:erebus-studio-publish-due",
+  "role_name": "erebus-studio-lambda-role",
+  "rule_name": "erebus-studio-publish-every-5-min",
+  "rule_arn": "arn:aws:events:ap-south-1:369546572267:rule/erebus-studio-publish-every-5-min",
+  "lambda_dry_run": false,
+  "queue_prefix": "queue/",
+  "media_prefix": "posts/"
+}

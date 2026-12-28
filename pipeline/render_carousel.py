@@ -194,6 +194,14 @@ def slide_html(*, index: int, total: int, slide: dict, kind: str, pack: dict, ta
 </html>"""
 
 
+def _launch_browser(p, *, headless: bool = True):
+    """Render with Brave (the user's only browser); fall back to Edge if Brave is missing."""
+    brave = Path(r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe")
+    if brave.exists():
+        return p.chromium.launch(executable_path=str(brave), headless=headless)
+    return p.chromium.launch(channel="msedge", headless=headless)
+
+
 def _slide_list(pack: dict) -> list[dict]:
     slides = list(pack.get("carousel_slides") or [])
     if not slides:
@@ -274,7 +282,7 @@ def render_carousel(draft_id: int, *, out_dir: str | Path | None = None, headles
         html_files.append((html_path, png_path))
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(channel="msedge", headless=headless)
+        browser = _launch_browser(p, headless=headless)
         page = browser.new_page(viewport={"width": 1080, "height": 1350}, device_scale_factor=1)
         for html_path, png_path in html_files:
             page.goto(html_path.as_uri(), wait_until="load")

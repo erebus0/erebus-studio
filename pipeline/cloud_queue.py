@@ -1,0 +1,172 @@
+"""Schedule approved drafts to the AWS cloud publisher (S3 queue + Lambda)."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import boto3
+
+from .config import ROOT, load_sources_config
+from .db import connect, iso, utc_now
+from .drafting import get_draft
+from .publish import prepare_carousel_jpegs
+
+
+def _aws_config() -> dict:
+    path = ROOT / "config" / "aws.json"
+    if not path.exists():
+        raise RuntimeError("config/aws.json missing; run cloud/deploy_aws.py first")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _client():
+    os.environ["AWS_SHARED_CREDENTIALS_FILE"] = str(ROOT / ".secrets" / "aws_credentials")
+    cfg = _aws_config()
+    session = boto3.Session(region_name=cfg["region"])
+    return cfg, session.client("s3")
+
+
+def next_slot(now: datetime | None = None) -> datetime:
+    from .scheduler import load_schedule
+
+    schedule = load_schedule()
+    tz = ZoneInfo(schedule.get("timezone", "Asia/Kolkata"))
+    now_local = now.astimezone(tz) if now else datetime.now(tz)
+    lead_minutes = int(schedule.get("approval_lead_minutes", 45))
+    earliest = now_local + timedelta(minutes=min(lead_minutes, 15))
+    slots = list(schedule.get("routine_slots") or ["09:00", "20:30"])
+    candidates = []
+    for day_offset in range(0, 4):
+        day = (now_local + timedelta(days=day_offset)).date()
+        for slot in slots:
+            hour, minute = (int(x) for x in str(slot).split(":", 1))
+            candidate = datetime(day.year, day.month, day.day, hour, minute, tzinfo=tz)
+            if candidate >= earliest:
+                candidates.append(candidate)
+    if not candidates:
+        raise RuntimeError("No upcoming schedule slot found")
+    return min(candidates)
+
+
+def schedule_draft_to_cloud(draft_id: int, publish_at: str | datetime) -> dict:
+    cfg, s3 = _client()
+    config = load_sources_config()
+    conn = connect(config["settings"].get("db_path", "data/news.db"))
+    try:
+        draft = get_draft(conn, draft_id)
+        if draft["status"] != "approved":
+            raise RuntimeError(f"Draft #{draft_id} is '{draft['status']}'; approve it before scheduling to cloud")
+        pack = draft["pack"]
+        caption = (pack.get("caption") or "").strip()
+        if not caption:
+            raise RuntimeError("Draft has no caption")
+        if isinstance(publish_at, str):
+            at = datetime.fromisoformat(publish_at.replace("Z", "+00:00"))
+            if at.tzinfo is None:
+                at = at.replace(tzinfo=ZoneInfo(load_schedule_timezone()))
+        else:
+            at = publish_at
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=ZoneInfo(load_schedule_timezone()))
+        at_utc = at.astimezone(timezone.utc)
+        if at_utc <= datetime.now(timezone.utc):
+            raise RuntimeError("publish_at must be in the future")
+
+        _manifest, jpegs = prepare_carousel_jpegs(draft_id)
+        if len(jpegs) < 2 or len(jpegs) > 20:
+            raise RuntimeError(f"Carousel must have 2-20 slides; got {len(jpegs)}")
+        bundle_hash = hashlib.sha1(("%s:%s" % (draft_id, at_utc.isoformat())).encode()).hexdigest()[:8]
+        prefix = f"posts/draft_{draft_id}/{bundle_hash}"
+        keys = []
+        for jpeg in jpegs:
+            key = f"{prefix}/{jpeg.name}"
+            s3.put_object(
+                Bucket=cfg["bucket"], Key=key, Body=jpeg.read_bytes(), ContentType="image/jpeg",
+                Metadata={"draft-id": str(draft_id)},
+            )
+            keys.append(key)
+        created = datetime.now(timezone.utc)
+        queue_id = f"draft-{draft_id}-{at_utc.strftime('%Y%m%dT%H%M')}-{uuid.uuid4().hex[:6]}"
+        item = {
+            "queue_id": queue_id,
+            "draft_id": draft_id,
+            "media_type": "carousel",
+            "publish_at": at.isoformat(timespec="seconds"),
+            "publish_at_utc": at_utc.isoformat(timespec="seconds"),
+            "caption": caption[:2200],
+            "media_keys": keys,
+            "status": "scheduled",
+            "created_at": created.isoformat(timespec="seconds"),
+            "attempts": 0,
+        }
+        queue_key = f"queue/{queue_id}.json"
+        s3.put_object(Bucket=cfg["bucket"], Key=queue_key, Body=json.dumps(item, ensure_ascii=False, indent=2).encode("utf-8"), ContentType="application/json")
+        now = iso(utc_now())
+        conn.execute("UPDATE drafts SET status = 'scheduled', updated_at = ? WHERE id = ?", (now, draft_id))
+        conn.commit()
+        local_dir = ROOT / "data" / "cloud_queue"
+        local_dir.mkdir(parents=True, exist_ok=True)
+        (local_dir / f"{queue_id}.json").write_text(json.dumps(item, ensure_ascii=False, indent=2), encoding="utf-8")
+        return {"queue_id": queue_id, "queue_key": queue_key, "publish_at": item["publish_at"], "publish_at_utc": item["publish_at_utc"], "slides": len(keys), "bucket": cfg["bucket"]}
+    finally:
+        conn.close()
+
+
+def load_schedule_timezone() -> str:
+    from .scheduler import load_schedule
+
+    return load_schedule().get("timezone", "Asia/Kolkata")
+
+
+def list_cloud_queue(limit: int = 30) -> list[dict]:
+    cfg, s3 = _client()
+    rows = []
+    paginator = s3.get_paginator("list_objects_v2")
+    for page in paginator.paginate(Bucket=cfg["bucket"], Prefix="queue/"):
+        for obj in page.get("Contents", []):
+            if not obj["Key"].endswith(".json"):
+                continue
+            try:
+                item = json.loads(s3.get_object(Bucket=cfg["bucket"], Key=obj["Key"])["Body"].read().decode("utf-8"))
+                rows.append(
+                    {
+                        "queue_id": item.get("queue_id"),
+                        "draft_id": item.get("draft_id"),
+                        "status": item.get("status"),
+                        "publish_at": item.get("publish_at"),
+                        "media_type": item.get("media_type"),
+                        "media_id": (item.get("result") or {}).get("media_id"),
+                        "permalink": (item.get("result") or {}).get("permalink"),
+                        "attempts": item.get("attempts"),
+                        "last_error": item.get("last_error", ""),
+                        "key": obj["Key"],
+                    }
+                )
+            except Exception:
+                continue
+    rows.sort(key=lambda r: str(r.get("publish_at") or ""), reverse=True)
+    return rows[:limit]
+
+
+if __name__ == "__main__":
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    p_s = sub.add_parser("schedule")
+    p_s.add_argument("--draft-id", type=int, required=True)
+    p_s.add_argument("--at", default=None)
+    p_s.add_argument("--next-slot", action="store_true")
+    sub.add_parser("list")
+    args = parser.parse_args()
+    if args.cmd == "schedule":
+        when = next_slot() if args.next_slot or not args.at else args.at
+        print(json.dumps(schedule_draft_to_cloud(args.draft_id, when), indent=2, ensure_ascii=False))
+    else:
+        for row in list_cloud_queue():
+            print(json.dumps(row, ensure_ascii=False))

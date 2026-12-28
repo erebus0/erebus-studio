@@ -19,6 +19,7 @@ from .drafting import create_draft, get_draft
 from .publish import PublishError, publish_carousel
 from .render_carousel import render_carousel
 from .telegram import send_draft_message
+from .cloud_queue import next_slot, schedule_draft_to_cloud
 
 app = Flask(__name__)
 app.secret_key = os.environ.get("STUDIO_WEB_SECRET") or secrets.token_hex(24)
@@ -67,6 +68,7 @@ BASE_STYLE = """
   .pill { display:inline-block; padding:3px 10px; border-radius:999px; border:1px solid var(--rule); font-size:12px; letter-spacing:.08em; text-transform:uppercase; font-weight:700; }
   .pill.draft,.pill.sent { background:#F1EADF; color:var(--warn); }
   .pill.approved { background:#E7EFE8; color:var(--good); border-color:#BDD0C2; }
+  .pill.scheduled { background:#E8EEF4; color:#35566E; border-color:#C3D1DD; }
   .pill.published { background:#1C1B18; color:#F3EFE6; border-color:#1C1B18; }
   .pill.rejected,.pill.superseded { background:#F4E5E2; color:var(--bad); }
   .btn { display:inline-block; border:1px solid var(--ink); background:var(--ink); color:var(--paper); padding:10px 18px; border-radius:999px; text-decoration:none; font-weight:700; font-size:14px; cursor:pointer; font-family:inherit; }
@@ -246,7 +248,9 @@ def draft_detail(draft_id: int):
                   {% if draft.status in ['draft', 'sent'] %}
                     <div class="meta">Approve to render the carousel; then publish from here or Telegram.</div>
                   {% elif draft.status == 'approved' %}
-                    <div class="meta">Approved. Publish now, or leave it queued for a scheduled slot.</div>
+                    <div class="meta">Approved. Schedule it to AWS (recommended — laptop can be off), or publish immediately from this laptop.</div>
+                  {% elif draft.status == 'scheduled' %}
+                    <div class="meta">Scheduled in the AWS cloud queue. The laptop can be turned off; AWS will publish it and notify you on Telegram.</div>
                   {% elif draft.status == 'published' %}
                     <div class="meta">Published{% if pub %} on {{ pub.published_at }}{% endif %}.</div>
                   {% else %}
@@ -260,7 +264,8 @@ def draft_detail(draft_id: int):
                     <form method="post" action="{{ url_for('send_telegram', draft_id=draft.id) }}"><button class="btn ghost" type="submit">Send to Telegram</button></form>
                     <form method="post" action="{{ url_for('reject_draft', draft_id=draft.id) }}"><button class="btn danger" type="submit">Reject</button></form>
                   {% elif draft.status == 'approved' %}
-                    <form method="post" action="{{ url_for('publish_draft', draft_id=draft.id) }}" onsubmit="return confirm('Publish this carousel to @theerebusofficial now?');"><button class="btn accent" type="submit">Publish to Instagram now</button></form>
+                    <form method="post" action="{{ url_for('schedule_cloud', draft_id=draft.id) }}" onsubmit="return confirm('Upload this draft to AWS and schedule it for the next slot?');"><button class="btn accent" type="submit">Schedule to AWS cloud (next slot)</button></form>
+                    <form method="post" action="{{ url_for('publish_draft', draft_id=draft.id) }}" onsubmit="return confirm('Publish this carousel to @theerebusofficial now from this laptop?');"><button class="btn ghost" type="submit">Publish now (local)</button></form>
                     <form method="post" action="{{ url_for('render_draft', draft_id=draft.id) }}"><button class="btn ghost" type="submit">Re-render slides</button></form>
                   {% elif draft.status == 'published' and pub %}
                     <a class="btn" href="{{ pub.permalink }}" target="_blank" rel="noopener">Open live post</a>
@@ -388,6 +393,17 @@ def render_draft(draft_id: int):
         flash(f"Re-rendered {manifest['slide_count']} slides (theme: {manifest.get('theme')}).")
     except Exception as exc:  # noqa: BLE001
         flash(f"Render failed: {type(exc).__name__}: {str(exc)[:200]}", "error")
+    return redirect(url_for("draft_detail", draft_id=draft_id))
+
+
+@app.post("/draft/<int:draft_id>/schedule_cloud")
+def schedule_cloud(draft_id: int):
+    try:
+        when = next_slot()
+        result = schedule_draft_to_cloud(draft_id, when)
+        flash(f"Scheduled to AWS cloud for {when.strftime('%Y-%m-%d %I:%M %p %Z')}. Laptop can be turned off; Telegram will confirm when it's live.")
+    except Exception as exc:  # noqa: BLE001
+        flash(f"Cloud scheduling failed: {type(exc).__name__}: {str(exc)[:220]}", "error")
     return redirect(url_for("draft_detail", draft_id=draft_id))
 
 

@@ -193,6 +193,43 @@ def cmd_auto_publish(args: argparse.Namespace) -> int:
     return 0 if result.get("status") in {"published", "no_slot", "slot_already_done", "no_approved_draft", "disabled", "daily_cap"} else 1
 
 
+def cmd_schedule_cloud(args: argparse.Namespace) -> int:
+    from .cloud_queue import next_slot, schedule_draft_to_cloud
+
+    try:
+        when = args.at
+        if not when:
+            when = next_slot()
+        result = schedule_draft_to_cloud(args.draft_id, when)
+    except Exception as exc:  # noqa: BLE001
+        print("CLOUD SCHEDULE ERROR:", f"{type(exc).__name__}: {exc}")
+        return 1
+    print(f"Scheduled draft #{args.draft_id} to cloud: {result['publish_at']} (UTC {result['publish_at_utc']})")
+    print(f"Queue: {result['queue_key']} | {result['slides']} slides | bucket {result['bucket']}")
+    return 0
+
+
+def cmd_cloud_status(args: argparse.Namespace) -> int:
+    from .cloud_queue import list_cloud_queue
+
+    try:
+        rows = list_cloud_queue(limit=args.limit)
+    except Exception as exc:  # noqa: BLE001
+        print("CLOUD STATUS ERROR:", f"{type(exc).__name__}: {exc}")
+        return 1
+    if not rows:
+        print("Cloud queue is empty.")
+        return 0
+    for row in rows:
+        line = f"{row['queue_id']} | draft #{row['draft_id']} | {row['status']} | {row['publish_at']} | attempts={row['attempts']}"
+        if row.get("permalink"):
+            line += f" | {row['permalink']}"
+        if row.get("last_error"):
+            line += f" | error: {row['last_error'][:120]}"
+        print(line)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m pipeline.cli", description="AI News Studio collector")
     parser.add_argument("--config", default=None, help="Path to sources config JSON")
@@ -238,6 +275,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_auto = sub.add_parser("auto_publish", help="Publish the oldest approved draft if a schedule slot is active")
     p_auto.add_argument("--force", action="store_true", help="Ignore the slot window (still requires an approved draft)")
     p_auto.set_defaults(func=cmd_auto_publish)
+
+    p_cloud = sub.add_parser("schedule-cloud", help="Upload an approved draft to the AWS cloud publisher queue")
+    p_cloud.add_argument("--draft-id", type=int, required=True)
+    p_cloud.add_argument("--at", default=None, help="ISO time with offset, e.g. 2026-12-28T20:30:00+05:30")
+    p_cloud.add_argument("--next-slot", action="store_true", help="Use the next routine slot from config/schedule.json")
+    p_cloud.set_defaults(func=cmd_schedule_cloud)
+
+    p_cloud_status = sub.add_parser("cloud-status", help="Show the AWS cloud publisher queue")
+    p_cloud_status.add_argument("--limit", type=int, default=30)
+    p_cloud_status.set_defaults(func=cmd_cloud_status)
     return parser
 
 
