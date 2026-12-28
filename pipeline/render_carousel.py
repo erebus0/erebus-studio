@@ -1,0 +1,329 @@
+from __future__ import annotations
+
+import html
+import json
+import time
+from datetime import datetime
+from pathlib import Path
+
+from PIL import Image
+
+from .config import ROOT, load_sources_config, resolve_path
+from .db import connect, iso, utc_now
+from .drafting import get_draft
+
+# Curated editorial palettes. One palette per post, rotating so the feed does not
+# look like a single template repeated forever, while the typography and brand
+# system stay consistent.
+THEMES: dict[str, dict[str, str]] = {
+    "cream": {
+        "bg_a": "#F7F4EC", "bg_b": "#F3EFE6", "bg_c": "#EDE7DB",
+        "ink": "#1C1B18", "muted": "#6C665B", "soft": "#3E3B35",
+        "rule": "#CFC6B6", "accent": "#9A5B32",
+    },
+    "sage": {
+        "bg_a": "#EEF1EA", "bg_b": "#E7EBE3", "bg_c": "#DCE3D7",
+        "ink": "#1D2620", "muted": "#5D6A61", "soft": "#3A463E",
+        "rule": "#BEC8BD", "accent": "#4F6B57",
+    },
+    "slate": {
+        "bg_a": "#ECEEF2", "bg_b": "#E5E8ED", "bg_c": "#D8DDE6",
+        "ink": "#15171C", "muted": "#5C6470", "soft": "#353B45",
+        "rule": "#BFC5CF", "accent": "#3E5C76",
+    },
+    "clay": {
+        "bg_a": "#F6EEE5", "bg_b": "#F1E6DC", "bg_c": "#E8D8CA",
+        "ink": "#231A15", "muted": "#7A6457", "soft": "#4B3A31",
+        "rule": "#D8C3B3", "accent": "#A4512E",
+    },
+    "charcoal": {
+        "bg_a": "#252623", "bg_b": "#20211F", "bg_c": "#1A1B19",
+        "ink": "#F2EEE5", "muted": "#A8A398", "soft": "#D9D4C9",
+        "rule": "#3B3C37", "accent": "#D7B36A",
+    },
+}
+THEME_ORDER = ["cream", "sage", "slate", "clay", "charcoal"]
+
+
+def pick_theme(draft_id: int, override: str | None = None) -> tuple[str, dict[str, str]]:
+    if override and override in THEMES:
+        return override, THEMES[override]
+    name = THEME_ORDER[(max(1, draft_id) - 1) % len(THEME_ORDER)]
+    return name, THEMES[name]
+
+
+def esc(value: object) -> str:
+    return html.escape(str(value or ""), quote=True)
+
+
+def pick_tag(pack: dict) -> str:
+    text = " ".join(
+        [str(pack.get("headline", ""))]
+        + [str(x) for x in pack.get("hashtags", [])]
+        + [str(s.get("url", "")) for s in pack.get("sources", [])[:2]]
+    ).lower()
+    if any(k in text for k in ("arxiv", "paper", "benchmark", "research", "study")):
+        return "RESEARCH"
+    if any(k in text for k in ("funding", "raises", "valuation", "stock", "revenue", "market")):
+        return "BUSINESS"
+    if any(k in text for k in ("policy", "regulation", "lawsuit", "court", "ban", "government")):
+        return "POLICY"
+    return "AI & TECH"
+
+
+def slide_html(*, index: int, total: int, slide: dict, kind: str, pack: dict, tag: str, date_label: str, theme: dict[str, str]) -> str:
+    title = slide.get("title") or ""
+    body = slide.get("body") or ""
+
+    if kind == "cover":
+        title_cls = "t-xl" if len(title) <= 44 else ("t-lg" if len(title) <= 70 else "t-md")
+        body_cls = "b-lg" if len(body) <= 130 else "b-md"
+        main = f"""
+          <div class="kicker">AI &amp; TECH BRIEFING &nbsp;&middot;&nbsp; {esc(date_label)}</div>
+          <h1 class="{title_cls}">{esc(title)}</h1>
+          <div class="hairline"></div>
+          <p class="cover-sub {body_cls}">{esc(body)}</p>
+          <div class="swipe"><span>Swipe</span><span class="arrow">&rarr;</span></div>
+        """
+    elif kind == "paper":
+        arxiv_id = slide.get("arxiv_id") or ""
+        main = f"""
+          <div class="kicker">FROM THE PAPER</div>
+          <h2 class="t-sm">{esc(title or 'What the paper says')}</h2>
+          <div class="paper-frame">
+            <img src="../paper_excerpt.png" alt="Excerpt from the research paper with a highlighted line">
+          </div>
+          <p class="paper-caption">Excerpt from arXiv:{esc(arxiv_id)} &mdash; key line highlighted.</p>
+        """
+    elif kind == "end":
+        main = f"""
+          <div class="kicker">SOURCE &amp; FURTHER READING</div>
+          <h1 class="t-sm">{esc(title or 'Source')}</h1>
+          <div class="hairline"></div>
+          <div class="end-box">{esc(body)}</div>
+        """
+    else:
+        title_cls = "t-md" if len(title) <= 38 else ("t-sm" if len(title) <= 56 else "t-xs")
+        body_cls = "b-xl" if len(body) <= 110 else ("b-lg" if len(body) <= 165 else "b-md")
+        main = f"""
+          <div class="kicker">THE DETAIL &nbsp;&middot;&nbsp; {index + 1:02d}</div>
+          <h2 class="{title_cls}">{esc(title)}</h2>
+          <div class="hairline short"></div>
+          <p class="body-text {body_cls}">{esc(body)}</p>
+        """
+
+    return f"""<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<style>
+  :root {{
+    --bg-a: {theme["bg_a"]};
+    --bg-b: {theme["bg_b"]};
+    --bg-c: {theme["bg_c"]};
+    --ink: {theme["ink"]};
+    --muted: {theme["muted"]};
+    --soft: {theme["soft"]};
+    --rule: {theme["rule"]};
+    --accent: {theme["accent"]};
+  }}
+  * {{ box-sizing: border-box; }}
+  html, body {{ margin: 0; padding: 0; width: 1080px; height: 1350px; overflow: hidden; }}
+  body {{
+    font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    color: var(--ink);
+    background: linear-gradient(165deg, var(--bg-a) 0%, var(--bg-b) 58%, var(--bg-c) 100%);
+    -webkit-font-smoothing: antialiased;
+  }}
+  .grain {{ position: absolute; inset: 0; opacity: .45;
+    background-image: radial-gradient(color-mix(in srgb, var(--ink) 8%, transparent) 0.7px, transparent 0.7px);
+    background-size: 5px 5px; pointer-events: none; }}
+  .frame {{ position: relative; width: 1080px; height: 1350px; padding: 58px 72px 50px; display: flex; flex-direction: column; }}
+  .frame::before {{ content: ""; position: absolute; inset: 26px; border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent); pointer-events: none; }}
+  .frame::after {{ content: ""; position: absolute; left: 72px; right: 72px; top: 120px; height: 1px; background: color-mix(in srgb, var(--ink) 18%, transparent); }}
+  header {{ display: flex; justify-content: space-between; align-items: center; height: 46px; }}
+  .brand {{ display: flex; align-items: center; gap: 13px; font-size: 20px; font-weight: 800; letter-spacing: .17em; }}
+  .brand-mark {{ width: 34px; height: 34px; border-radius: 50%; background: var(--ink); color: var(--bg-b); display: flex; align-items: center; justify-content: center; font-family: Georgia, "Times New Roman", serif; font-size: 19px; font-weight: 700; letter-spacing: 0; }}
+  .tag {{ font-size: 17px; font-weight: 700; letter-spacing: .19em; color: var(--muted); }}
+  main {{ flex: 1; display: flex; flex-direction: column; justify-content: center; padding: 48px 0 28px; }}
+  .kicker {{ font-size: 20px; line-height: 1.2; font-weight: 700; letter-spacing: .18em; color: var(--accent); margin-bottom: 34px; }}
+  h1, h2 {{ margin: 0; font-family: Georgia, "Times New Roman", serif; font-weight: 700; color: var(--ink); letter-spacing: -0.025em; text-wrap: balance; }}
+  h1 {{ line-height: 1.055; }}
+  h1.t-xl {{ font-size: 104px; }}
+  h1.t-lg {{ font-size: 88px; }}
+  h1.t-md {{ font-size: 76px; }}
+  h1.t-sm {{ font-size: 64px; }}
+  h2 {{ line-height: 1.09; }}
+  h2.t-md {{ font-size: 82px; }}
+  h2.t-sm {{ font-size: 68px; }}
+  h2.t-xs {{ font-size: 58px; }}
+  .hairline {{ width: 86px; height: 2px; background: var(--accent); margin: 36px 0 32px; opacity: .85; }}
+  .hairline.short {{ width: 56px; margin: 30px 0 28px; }}
+  p {{ margin: 0; }}
+  .cover-sub {{ color: var(--soft); font-weight: 400; line-height: 1.46; max-width: 880px; }}
+  .cover-sub.b-lg {{ font-size: 37px; }}
+  .cover-sub.b-md {{ font-size: 32px; }}
+  .swipe {{ display: inline-flex; align-items: center; gap: 14px; width: fit-content; margin-top: 48px; padding-bottom: 8px; border-bottom: 1.5px solid var(--ink); font-size: 21px; font-weight: 700; letter-spacing: .15em; text-transform: uppercase; }}
+  .arrow {{ font-family: Georgia, serif; font-size: 28px; line-height: .8; }}
+  .body-text {{ color: var(--soft); font-weight: 400; line-height: 1.48; max-width: 900px; }}
+  .body-text.b-xl {{ font-size: 45px; }}
+  .body-text.b-lg {{ font-size: 40px; }}
+  .body-text.b-md {{ font-size: 35px; }}
+  .paper-frame {{ margin-top: 30px; background: #FFFFFF; border: 1px solid var(--rule); padding: 16px 18px; box-shadow: 0 18px 44px rgba(43, 36, 24, .10); border-radius: 4px; }}
+  .paper-frame img {{ display: block; width: 100%; height: auto; max-height: 640px; object-fit: contain; object-position: left center; }}
+  .paper-caption {{ margin-top: 24px; font-size: 21px; line-height: 1.4; color: var(--muted); letter-spacing: .01em; }}
+  .end-box {{ border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 30px 2px; color: var(--soft); font-size: 30px; line-height: 1.5; }}
+  footer {{ display: flex; justify-content: space-between; align-items: center; height: 38px; font-size: 19px; font-weight: 600; color: var(--muted); letter-spacing: .04em; }}
+  .handle {{ color: var(--ink); }}
+</style>
+</head>
+<body>
+  <div class="grain"></div>
+  <div class="frame">
+    <header>
+      <div class="brand"><span class="brand-mark">E</span><span>THE EREBUS OFFICIAL</span></div>
+      <div class="tag">{esc(tag)}</div>
+    </header>
+    <main>{main}</main>
+    <footer>
+      <span class="handle">@theerebusofficial</span>
+      <span>{index + 1:02d} &nbsp;/&nbsp; {total:02d}</span>
+    </footer>
+  </div>
+</body>
+</html>"""
+
+
+def _slide_list(pack: dict) -> list[dict]:
+    slides = list(pack.get("carousel_slides") or [])
+    if not slides:
+        slides = [
+            {"title": pack.get("headline", "AI news update"), "body": pack.get("summary", "")},
+            {"title": "Why it matters", "body": " ".join(pack.get("why_it_matters") or []) or pack.get("summary", "")},
+        ]
+    return slides[:10]
+
+
+def _make_preview(images: list[Path], out_path: Path, columns: int = 4, thumb_w: int = 340) -> tuple[int, int]:
+    thumbs = []
+    for path in images:
+        img = Image.open(path).convert("RGB")
+        ratio = thumb_w / img.width
+        thumbs.append(img.resize((thumb_w, int(img.height * ratio)), Image.LANCZOS))
+    if not thumbs:
+        raise ValueError("No images to preview")
+    thumb_h = thumbs[0].height
+    gap = 14
+    rows = (len(thumbs) + columns - 1) // columns
+    width = columns * thumb_w + (columns + 1) * gap
+    height = rows * thumb_h + (rows + 1) * gap
+    sheet = Image.new("RGB", (width, height), "#D9D2C5")
+    for i, thumb in enumerate(thumbs):
+        row, col = divmod(i, columns)
+        sheet.paste(thumb, (gap + col * (thumb_w + gap), gap + row * (thumb_h + gap)))
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    sheet.save(out_path, "PNG", optimize=True)
+    return sheet.size
+
+
+def render_carousel(draft_id: int, *, out_dir: str | Path | None = None, headless: bool = True, theme: str | None = None) -> dict:
+    from playwright.sync_api import sync_playwright
+
+    from .paper_excerpt import build_paper_excerpt
+
+    config = load_sources_config()
+    conn = connect(config["settings"].get("db_path", "data/news.db"))
+    try:
+        draft = get_draft(conn, draft_id)
+    finally:
+        conn.close()
+
+    pack = draft["pack"]
+    slides = _slide_list(pack)
+    tag = pick_tag(pack)
+    theme_name, theme_vars = pick_theme(draft_id, theme)
+    date_label = datetime.now().astimezone().strftime("%b %d, %Y").upper()
+    base = resolve_path(out_dir) if out_dir else ROOT / "data" / "renders" / f"draft_{draft_id}" / "carousel"
+    html_dir = base / "html"
+    base.mkdir(parents=True, exist_ok=True)
+    html_dir.mkdir(parents=True, exist_ok=True)
+    for stale in list(base.glob("slide_*.png")) + list(html_dir.glob("slide_*.html")):
+        stale.unlink(missing_ok=True)
+
+    # Research stories: download the arXiv PDF, crop an excerpt and highlight the key line.
+    paper_info = build_paper_excerpt(pack, base)
+    if paper_info and len(slides) >= 2:
+        slides = [slides[0], {"_type": "paper", "title": "What the paper says", "arxiv_id": paper_info.get("arxiv_id", "")}] + slides[1:]
+
+    total = len(slides)
+    html_files: list[tuple[Path, Path]] = []
+    for idx, slide in enumerate(slides):
+        explicit_type = slide.get("_type")
+        if explicit_type:
+            kind = explicit_type
+        elif idx == 0:
+            kind = "cover"
+        elif idx == total - 1:
+            kind = "end"
+        else:
+            kind = "content"
+        markup = slide_html(index=idx, total=total, slide=slide, kind=kind, pack=pack, tag=tag, date_label=date_label, theme=theme_vars)
+        html_path = html_dir / f"slide_{idx + 1:02d}.html"
+        html_path.write_text(markup, encoding="utf-8")
+        png_path = base / f"slide_{idx + 1:02d}.png"
+        html_files.append((html_path, png_path))
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(channel="msedge", headless=headless)
+        page = browser.new_page(viewport={"width": 1080, "height": 1350}, device_scale_factor=1)
+        for html_path, png_path in html_files:
+            page.goto(html_path.as_uri(), wait_until="load")
+            page.screenshot(path=str(png_path), type="png", full_page=False)
+        browser.close()
+
+    images = [png for _, png in html_files]
+    preview_path = base / "preview.png"
+    preview_size = _make_preview(images, preview_path)
+    manifest = {
+        "draft_id": draft_id,
+        "story_id": draft["story_id"],
+        "headline": pack.get("headline"),
+        "tag": tag,
+        "theme": theme_name,
+        "slide_count": len(images),
+        "size": [1080, 1350],
+        "slides": [str(path.relative_to(ROOT)) for path in images],
+        "preview": str(preview_path.relative_to(ROOT)),
+        "preview_size": list(preview_size),
+        "paper_excerpt": {
+            "page": paper_info.get("page"),
+            "quote": paper_info.get("quote"),
+            "arxiv_id": paper_info.get("arxiv_id"),
+            "image": paper_info.get("image"),
+        }
+        if paper_info
+        else None,
+        "created_at": iso(utc_now()),
+    }
+    (base / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+    return manifest
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    parser = argparse.ArgumentParser(prog="python -m pipeline.render_carousel")
+    parser.add_argument("--draft-id", type=int, required=True)
+    parser.add_argument("--theme", default=None, choices=THEME_ORDER)
+    args = parser.parse_args(argv)
+    started = time.time()
+    manifest = render_carousel(args.draft_id, theme=args.theme)
+    print(f"Rendered {manifest['slide_count']} slides in {time.time() - started:.1f}s (theme: {manifest.get('theme')})")
+    print("Preview:", manifest["preview"])
+    if manifest.get("paper_excerpt"):
+        print("Paper excerpt:", manifest["paper_excerpt"].get("quote"))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

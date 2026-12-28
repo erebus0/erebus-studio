@@ -1,0 +1,38 @@
+{
+  "brand": {
+    "portfolio_name": "AI News Studio",
+    "meta_business_id": "2153164441973731",
+    "app_name": "AI News Automation",
+    "app_id": "1846450053140022",
+    "config_id": "1521230523307090",
+    "login_configuration": "Instagram API (unified login)",
+    "api_setup": "Instagram API with Unified Login",
+    "environment": "development",
+    "access_level": "standard"
+  },
+  "instagram": {
+    "username": "theerebusofficial",
+    "account_id": "17841478661616120",
+    "media_count_at_setup": 92,
+    "quota_total": 100,
+    "quota_duration_seconds": 86400
+  },
+  "secrets": {
+    "instagram_token_file": ".secrets/instagram_token.txt",
+    "token_type": "Business Integration System User Access Token",
+    "token_expiry": "never",
+    "note": "Token is stored only in .secrets and must never be committed or pasted into chat."
+  },
+  "status": {
+    "business_portfolio_created": true,
+    "app_created": true,
+    "unified_login_config_created": true,
+    "instagram_tester_added": true,
+    "instagram_tester_invite_accepted": true,
+    "instagram_account_added_to_portfolio": true,
+    "token_generated": true,
+    "token_verified_assigned_accounts": true,
+    "token_verified_publishing_limit": true,
+    "first_media_publish_test": false
+  }
+}

@@ -1,0 +1,13 @@
+.secrets/
+.env
+.env.*
+!.env.example
+data/
+assets/generated/
+assets/downloads/
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+*.log
+tools/

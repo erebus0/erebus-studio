@@ -1,0 +1,196 @@
+{
+  "settings": {
+    "lookback_hours": 48,
+    "cluster_window_hours": 72,
+    "cluster_similarity_threshold": 0.56,
+    "max_per_source": 25,
+    "request_timeout_seconds": 20,
+    "request_retries": 2,
+    "db_path": "data/news.db",
+    "digest_dir": "data/digests",
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AINewsStudio/1.0 (+local research collector)"
+  },
+  "sources": [
+    {
+      "id": "openai_news",
+      "name": "OpenAI News",
+      "type": "rss",
+      "url": "https://openai.com/news/rss.xml",
+      "tier": 1,
+      "weight": 38,
+      "limit": 15,
+      "enabled": true
+    },
+    {
+      "id": "deepmind_blog",
+      "name": "Google DeepMind Blog",
+      "type": "rss",
+      "url": "https://deepmind.google/blog/rss.xml",
+      "tier": 1,
+      "weight": 36,
+      "limit": 15,
+      "enabled": true
+    },
+    {
+      "id": "mistral_news",
+      "name": "Mistral AI News",
+      "type": "rss",
+      "url": "https://mistral.ai/news/rss",
+      "tier": 1,
+      "weight": 32,
+      "limit": 15,
+      "enabled": true
+    },
+    {
+      "id": "huggingface_blog",
+      "name": "Hugging Face Blog",
+      "type": "rss",
+      "url": "https://huggingface.co/blog/feed.xml",
+      "tier": 1,
+      "weight": 30,
+      "limit": 15,
+      "enabled": true
+    },
+    {
+      "id": "microsoft_research",
+      "name": "Microsoft Research Blog",
+      "type": "rss",
+      "url": "https://www.microsoft.com/en-us/research/feed/",
+      "tier": 1,
+      "weight": 27,
+      "limit": 15,
+      "require_ai": true,
+      "enabled": true
+    },
+    {
+      "id": "nvidia_blog",
+      "name": "NVIDIA Blog",
+      "type": "rss",
+      "url": "https://blogs.nvidia.com/feed/",
+      "tier": 1,
+      "weight": 25,
+      "limit": 20,
+      "require_ai": true,
+      "enabled": true
+    },
+    {
+      "id": "google_news_ai",
+      "name": "Google News — AI",
+      "type": "google_news",
+      "query": "(AI OR \"artificial intelligence\" OR OpenAI OR Anthropic OR ChatGPT OR Claude OR Gemini OR \"machine learning\") when:1d",
+      "hl": "en-US",
+      "gl": "US",
+      "ceid": "US:en",
+      "tier": 2,
+      "weight": 26,
+      "limit": 35,
+      "enabled": true
+    },
+    {
+      "id": "google_news_labs",
+      "name": "Google News — AI Labs",
+      "type": "google_news",
+      "query": "(site:anthropic.com/news OR site:ai.meta.com/blog OR site:blog.google/technology/ai OR site:research.google OR site:x.ai/news OR site:cohere.com/blog) when:3d",
+      "hl": "en-US",
+      "gl": "US",
+      "ceid": "US:en",
+      "tier": 2,
+      "weight": 27,
+      "limit": 20,
+      "require_ai": true,
+      "enabled": true
+    },
+    {
+      "id": "techcrunch_ai",
+      "name": "TechCrunch AI",
+      "type": "rss",
+      "url": "https://techcrunch.com/category/artificial-intelligence/feed/",
+      "tier": 2,
+      "weight": 24,
+      "limit": 15,
+      "enabled": true
+    },
+    {
+      "id": "verge_ai",
+      "name": "The Verge AI",
+      "type": "rss",
+      "url": "https://www.theverge.com/rss/ai-artificial-intelligence/index.xml",
+      "tier": 2,
+      "weight": 24,
+      "limit": 12,
+      "enabled": true
+    },
+    {
+      "id": "ars_ai",
+      "name": "Ars Technica AI",
+      "type": "rss",
+      "url": "https://arstechnica.com/ai/feed/",
+      "tier": 2,
+      "weight": 24,
+      "limit": 15,
+      "enabled": true
+    },
+    {
+      "id": "mittr_ai",
+      "name": "MIT Technology Review — AI",
+      "type": "rss",
+      "url": "https://www.technologyreview.com/topic/artificial-intelligence/feed/",
+      "tier": 2,
+      "weight": 26,
+      "limit": 10,
+      "enabled": true
+    },
+    {
+      "id": "axios",
+      "name": "Axios",
+      "type": "rss",
+      "url": "https://api.axios.com/feed/",
+      "tier": 2,
+      "weight": 22,
+      "limit": 25,
+      "require_ai": true,
+      "enabled": true
+    },
+    {
+      "id": "techmeme",
+      "name": "Techmeme",
+      "type": "rss",
+      "url": "https://www.techmeme.com/feed.xml",
+      "tier": 2,
+      "weight": 23,
+      "limit": 20,
+      "require_ai": true,
+      "enabled": true
+    },
+    {
+      "id": "hackernews",
+      "name": "Hacker News",
+      "type": "hn",
+      "query": "AI",
+      "tier": 3,
+      "weight": 15,
+      "limit": 20,
+      "min_points": 10,
+      "require_ai": true,
+      "enabled": true
+    },
+    {
+      "id": "arxiv_ai",
+      "name": "arXiv cs.AI / cs.CL / cs.LG",
+      "type": "arxiv",
+      "tier": 2,
+      "weight": 22,
+      "limit": 15,
+      "enabled": true
+    },
+    {
+      "id": "hf_daily_papers",
+      "name": "Hugging Face Daily Papers",
+      "type": "hf_papers",
+      "tier": 2,
+      "weight": 19,
+      "limit": 15,
+      "enabled": true
+    }
+  ]
+}
