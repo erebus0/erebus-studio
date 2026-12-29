@@ -1,0 +1,46 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><style>
+  * { box-sizing: border-box; }
+  html, body { margin:0; padding:0; width:1080px; height:1920px; overflow:hidden; }
+  body { font-family:"Segoe UI","Helvetica Neue",Arial,sans-serif; color:#1C1B18; background:linear-gradient(165deg,#F8F5EE 0%,#F3EFE6 58%,#EBE4D8 100%); -webkit-font-smoothing:antialiased; }
+  .grain { position:absolute; inset:0; opacity:.45; background-image:radial-gradient(rgba(28,27,24,.055) 0.7px, transparent 0.7px); background-size:5px 5px; }
+  .frame { position:relative; width:1080px; height:1920px; padding:78px 78px 64px; display:flex; flex-direction:column; }
+  .frame::before { content:""; position:absolute; inset:30px; border:1px solid rgba(28,27,24,.13); }
+  header { display:flex; justify-content:space-between; align-items:center; height:52px; padding-bottom:26px; border-bottom:1px solid rgba(28,27,24,.16); }
+  .brand { display:flex; align-items:center; gap:14px; font-size:22px; font-weight:800; letter-spacing:.16em; }
+  .mark { width:40px; height:40px; border-radius:50%; background:#1C1B18; color:#F3EFE6; display:flex; align-items:center; justify-content:center; font-family:Georgia,serif; font-size:22px; font-weight:700; letter-spacing:0; }
+  .tag { font-size:18px; font-weight:700; letter-spacing:.18em; color:#6C665B; }
+  main { flex:1; display:flex; flex-direction:column; justify-content:center; padding:40px 0 20px; }
+  .kicker { font-size:23px; line-height:1.25; font-weight:700; letter-spacing:.16em; color:#9A5B32; margin-bottom:42px; }
+  h1 { margin:0; font-family:Georgia,"Times New Roman",serif; font-weight:700; font-size:132px; line-height:1.02; letter-spacing:-.04em; }
+  h1 em { font-style:italic; color:#9A5B32; }
+  .body-text { margin:42px 0 0; font-size:40px; line-height:1.4; color:#3E3B35; max-width:840px; }
+  .bullets { margin-top:38px; display:flex; flex-direction:column; gap:22px; }
+  .bullet { display:flex; align-items:baseline; gap:24px; font-family:Georgia,serif; font-size:56px; line-height:1.15; font-weight:700; color:#1C1B18; }
+  .num { font-family:"Segoe UI",sans-serif; font-size:22px; letter-spacing:.1em; color:#9A5B32; font-weight:800; min-width:38px; }
+  .note { margin-top:42px; padding-top:24px; border-top:1px solid rgba(28,27,24,.16); font-size:25px; line-height:1.45; color:#6C665B; max-width:880px; }
+  footer { display:flex; justify-content:space-between; align-items:center; height:40px; font-size:21px; font-weight:600; color:#6C665B; letter-spacing:.04em; }
+  .handle { color:#1C1B18; }
+  .dots { display:flex; gap:10px; }
+  .dot { width:10px; height:10px; border-radius:50%; background:rgba(28,27,24,.18); }
+  .dot.on { background:#9A5B32; }
+</style></head><body>
+  <div class="grain"></div>
+  <div class="frame">
+    <header>
+      <div class="brand"><span class="mark">E</span><span>THE EREBUS OFFICIAL</span></div>
+      <div class="tag">BUILD GRANT</div>
+    </header>
+    <main>
+      <div class="kicker">HOW WE CHOOSE</div>
+      <h1>10 ideas.</h1>
+      <p class="body-text">Judged on usefulness, originality, and feasibility.</p>
+      
+      <div class="note">Applications close Jan 12, 2027 · 11:59 PM IST</div>
+    </main>
+    <footer>
+      <span class="handle">@theerebusofficial</span>
+      <span class="dots"><span class="dot "></span><span class="dot "></span><span class="dot "></span><span class="dot on"></span><span class="dot "></span></span>
+      <span>04 / 05</span>
+    </footer>
+  </div>
+</body></html>
