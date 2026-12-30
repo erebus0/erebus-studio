@@ -44,8 +44,11 @@ def _bundle(bucket: str, s3) -> None:
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
         for d in include_dirs:
             for p in (ROOT / d).rglob("*"):
+                rel = p.relative_to(ROOT).as_posix()
+                if rel == "config/voice.json":
+                    continue  # preserve the live voice state on the EC2 instance
                 if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc":
-                    zf.write(p, p.relative_to(ROOT).as_posix())
+                    zf.write(p, rel)
         for f in include_files:
             p = ROOT / f
             zf.write(p, p.relative_to(ROOT).as_posix())
