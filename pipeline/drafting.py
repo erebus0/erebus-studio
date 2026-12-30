@@ -32,6 +32,7 @@ Return one strict JSON object with exactly these keys:
   "headline": "max 10 words, factual, no clickbait",
   "summary": "2-3 sentences explaining what happened",
   "why_it_matters": ["1-2 short bullets"],
+  "image_subject": "name of the main person (or organization/product) in the story for a contextual photo, or empty string if none",
   "format_recommendation": "reel | carousel | both",
   "caption": "complete Instagram caption: first two lines carry hook + stake; then 2-4 short paragraphs; final lines include 'Source: <publisher>' and 3-5 hashtags",
   "hashtags": ["#tag1", "#tag2", "#tag3"],
@@ -78,6 +79,7 @@ def validate_pack(data: dict[str, Any], items: list[dict[str, Any]]) -> dict[str
         "headline": as_text(data.get("headline"))[:180],
         "summary": as_text(data.get("summary"))[:900],
         "why_it_matters": [as_text(x) for x in as_list(data.get("why_it_matters"))][:3],
+        "image_subject": as_text(data.get("image_subject"))[:90],
         "format_recommendation": as_text(data.get("format_recommendation")).lower() or "both",
         "caption": as_text(data.get("caption"))[:2200],
         "hashtags": [],
@@ -247,6 +249,12 @@ def create_draft(conn, story_id: int, *, force: bool = False) -> tuple[int, dict
     messages = _build_messages(story, items)
     data, result = chat_json(messages, temperature=0.35, max_tokens=4200, timeout=240)
     pack = validate_pack(data, items)
+    try:
+        from .hero_image import attach_hero_image
+
+        attach_hero_image(pack)
+    except Exception as exc:  # noqa: BLE001
+        print(f"Hero image warning: {type(exc).__name__}: {str(exc)[:120]}", flush=True)
     now = iso(utc_now())
     model_name = (result.get("model") or "")[:120]
     usage = result.get("usage") or {}

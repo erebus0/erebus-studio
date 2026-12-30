@@ -25,10 +25,39 @@ def _aws_config() -> dict:
 
 
 def _client():
-    os.environ["AWS_SHARED_CREDENTIALS_FILE"] = str(ROOT / ".secrets" / "aws_credentials")
+    creds = ROOT / ".secrets" / "aws_credentials"
+    if creds.exists():
+        os.environ["AWS_SHARED_CREDENTIALS_FILE"] = str(creds)
     cfg = _aws_config()
     session = boto3.Session(region_name=cfg["region"])
     return cfg, session.client("s3")
+
+
+def _occupied_cloud_slots(cfg: dict, s3) -> list[datetime]:
+    occupied: list[datetime] = []
+    try:
+        paginator = s3.get_paginator("list_objects_v2")
+        for page in paginator.paginate(Bucket=cfg["bucket"], Prefix="queue/"):
+            for obj in page.get("Contents", []):
+                key = obj["Key"]
+                if not key.endswith(".json"):
+                    continue
+                try:
+                    item = json.loads(s3.get_object(Bucket=cfg["bucket"], Key=key)["Body"].read().decode("utf-8"))
+                except Exception:
+                    continue
+                if item.get("status") != "scheduled":
+                    continue
+                raw = item.get("publish_at_utc") or item.get("publish_at")
+                if not raw:
+                    continue
+                at = datetime.fromisoformat(str(raw).replace("Z", "+00:00"))
+                if at.tzinfo is None:
+                    at = at.replace(tzinfo=timezone.utc)
+                occupied.append(at.astimezone(timezone.utc))
+    except Exception:
+        return []
+    return occupied
 
 
 def next_slot(now: datetime | None = None) -> datetime:
@@ -40,14 +69,24 @@ def next_slot(now: datetime | None = None) -> datetime:
     lead_minutes = int(schedule.get("approval_lead_minutes", 45))
     earliest = now_local + timedelta(minutes=min(lead_minutes, 15))
     slots = list(schedule.get("routine_slots") or ["09:00", "20:30"])
+    occupied: list[datetime] = []
+    try:
+        cfg, s3 = _client()
+        occupied = _occupied_cloud_slots(cfg, s3)
+    except Exception:
+        occupied = []
     candidates = []
-    for day_offset in range(0, 4):
+    for day_offset in range(0, 7):
         day = (now_local + timedelta(days=day_offset)).date()
         for slot in slots:
             hour, minute = (int(x) for x in str(slot).split(":", 1))
             candidate = datetime(day.year, day.month, day.day, hour, minute, tzinfo=tz)
-            if candidate >= earliest:
-                candidates.append(candidate)
+            if candidate < earliest:
+                continue
+            cand_utc = candidate.astimezone(timezone.utc)
+            if any(abs((cand_utc - used).total_seconds()) < 300 for used in occupied):
+                continue
+            candidates.append(candidate)
     if not candidates:
         raise RuntimeError("No upcoming schedule slot found")
     return min(candidates)
@@ -115,6 +154,67 @@ def schedule_draft_to_cloud(draft_id: int, publish_at: str | datetime) -> dict:
         return {"queue_id": queue_id, "queue_key": queue_key, "publish_at": item["publish_at"], "publish_at_utc": item["publish_at_utc"], "slides": len(keys), "bucket": cfg["bucket"]}
     finally:
         conn.close()
+
+
+def sync_cloud_queue(conn=None) -> dict:
+    """Pull final cloud publish results back into the local SQLite DB."""
+    cfg, s3 = _client()
+    own = conn is None
+    if own:
+        config = load_sources_config()
+        conn = connect(config["settings"].get("db_path", "data/news.db"))
+    updated = 0
+    try:
+        paginator = s3.get_paginator("list_objects_v2")
+        for page in paginator.paginate(Bucket=cfg["bucket"], Prefix="queue/"):
+            for obj in page.get("Contents", []):
+                key = obj["Key"]
+                if not key.endswith(".json"):
+                    continue
+                try:
+                    item = json.loads(s3.get_object(Bucket=cfg["bucket"], Key=key)["Body"].read().decode("utf-8"))
+                except Exception:
+                    continue
+                if item.get("status") != "published":
+                    continue
+                draft_id = item.get("draft_id")
+                if not draft_id:
+                    continue
+                result = item.get("result") or {}
+                if result.get("dry_run"):
+                    continue
+                media_id = str(result.get("media_id") or "")
+                permalink = str(result.get("permalink") or "")
+                existing = conn.execute(
+                    "SELECT id FROM publications WHERE draft_id = ? AND media_id = ? AND status = 'published'",
+                    (draft_id, media_id),
+                ).fetchone()
+                published_at = item.get("published_at") or item.get("publish_at_utc")
+                now = iso(utc_now())
+                if not existing:
+                    created_at = now
+                    conn.execute(
+                        """INSERT INTO publications
+                        (draft_id, platform, media_type, container_id, media_id, permalink, status, error, created_at, published_at)
+                        VALUES (?, 'instagram', ?, ?, ?, ?, 'published', '', ?, ?)""",
+                        (draft_id, item.get("media_type", "carousel"), str(result.get("container_id") or ""), media_id, permalink, created_at, published_at),
+                    )
+                    updated += 1
+                conn.execute(
+                    "UPDATE drafts SET status = 'published', updated_at = ? WHERE id = ? AND status != 'published'",
+                    (now, draft_id),
+                )
+                row = conn.execute("SELECT story_id FROM drafts WHERE id = ?", (draft_id,)).fetchone()
+                if row:
+                    conn.execute(
+                        "UPDATE stories SET status = 'published', updated_at = ? WHERE id = ? AND status != 'published'",
+                        (now, row["story_id"]),
+                    )
+        conn.commit()
+        return {"new_publications": updated}
+    finally:
+        if own:
+            conn.close()
 
 
 def load_schedule_timezone() -> str:

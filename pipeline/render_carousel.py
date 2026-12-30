@@ -71,7 +71,7 @@ def pick_tag(pack: dict) -> str:
     return "AI & TECH"
 
 
-def slide_html(*, index: int, total: int, slide: dict, kind: str, pack: dict, tag: str, date_label: str, theme: dict[str, str]) -> str:
+def slide_html(*, index: int, total: int, slide: dict, kind: str, pack: dict, tag: str, date_label: str, theme: dict[str, str], hero: dict | None = None) -> str:
     title = slide.get("title") or ""
     body = slide.get("body") or ""
 
@@ -112,6 +112,12 @@ def slide_html(*, index: int, total: int, slide: dict, kind: str, pack: dict, ta
           <p class="body-text {body_cls}">{esc(body)}</p>
         """
 
+    use_hero = bool(hero and kind == "cover")
+    hero_bg = '<div class="hero-bg"><img src="../hero.jpg" alt=""></div>' if use_hero else ""
+    credit = (hero or {}).get("credit") or ""
+    photo_credit = f'<div class="photo-credit">{esc(credit)}</div>' if use_hero and credit else ""
+    body_class = ' class="has-hero"' if use_hero else ""
+
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -130,15 +136,20 @@ def slide_html(*, index: int, total: int, slide: dict, kind: str, pack: dict, ta
   * {{ box-sizing: border-box; }}
   html, body {{ margin: 0; padding: 0; width: 1080px; height: 1350px; overflow: hidden; }}
   body {{
+    position: relative;
     font-family: "Segoe UI", "Helvetica Neue", Arial, sans-serif;
     color: var(--ink);
     background: linear-gradient(165deg, var(--bg-a) 0%, var(--bg-b) 58%, var(--bg-c) 100%);
     -webkit-font-smoothing: antialiased;
   }}
-  .grain {{ position: absolute; inset: 0; opacity: .45;
+  .grain {{ position: absolute; inset: 0; z-index: 1; opacity: .45;
     background-image: radial-gradient(color-mix(in srgb, var(--ink) 8%, transparent) 0.7px, transparent 0.7px);
     background-size: 5px 5px; pointer-events: none; }}
-  .frame {{ position: relative; width: 1080px; height: 1350px; padding: 58px 72px 50px; display: flex; flex-direction: column; }}
+  .hero-bg {{ position: absolute; inset: 0; z-index: 0; overflow: hidden; }}
+  .hero-bg img {{ position: absolute; right: 0; top: 0; width: 64%; height: 100%; object-fit: cover; object-position: 50% 18%; filter: saturate(.82) contrast(1.02); }}
+  .hero-bg::after {{ content: ""; position: absolute; inset: 0;
+    background: linear-gradient(90deg, var(--bg-a) 0%, var(--bg-a) 34%, color-mix(in srgb, var(--bg-a) 88%, transparent) 47%, color-mix(in srgb, var(--bg-a) 26%, transparent) 63%, transparent 80%); }}
+  .frame {{ position: relative; z-index: 2; width: 1080px; height: 1350px; padding: 58px 72px 50px; display: flex; flex-direction: column; }}
   .frame::before {{ content: ""; position: absolute; inset: 26px; border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent); pointer-events: none; }}
   .frame::after {{ content: ""; position: absolute; left: 72px; right: 72px; top: 120px; height: 1px; background: color-mix(in srgb, var(--ink) 18%, transparent); }}
   header {{ display: flex; justify-content: space-between; align-items: center; height: 46px; }}
@@ -175,9 +186,22 @@ def slide_html(*, index: int, total: int, slide: dict, kind: str, pack: dict, ta
   .end-box {{ border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 30px 2px; color: var(--soft); font-size: 30px; line-height: 1.5; }}
   footer {{ display: flex; justify-content: space-between; align-items: center; height: 38px; font-size: 19px; font-weight: 600; color: var(--muted); letter-spacing: .04em; }}
   .handle {{ color: var(--ink); }}
+  body.has-hero .frame main {{ max-width: 620px; }}
+  body.has-hero h1.t-xl {{ font-size: 92px; }}
+  body.has-hero h1.t-lg {{ font-size: 80px; }}
+  body.has-hero h1.t-md {{ font-size: 70px; }}
+  body.has-hero .cover-sub {{ max-width: 580px; }}
+  body.has-hero .cover-sub.b-lg {{ font-size: 33px; }}
+  body.has-hero .cover-sub.b-md {{ font-size: 29px; }}
+  body.has-hero .tag {{ background: color-mix(in srgb, var(--bg-a) 76%, transparent); padding: 5px 10px; }}
+  body.has-hero footer span:last-child {{ background: color-mix(in srgb, var(--bg-a) 76%, transparent); padding: 3px 8px; }}
+  .photo-credit {{ position: absolute; right: 72px; bottom: 104px; z-index: 3; max-width: 390px; padding: 6px 10px;
+    font-size: 14px; line-height: 1.28; letter-spacing: .015em; text-align: right; color: var(--soft);
+    background: color-mix(in srgb, var(--bg-a) 82%, transparent); border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); border-radius: 2px; }}
 </style>
 </head>
-<body>
+<body{body_class}>
+  {hero_bg}
   <div class="grain"></div>
   <div class="frame">
     <header>
@@ -189,17 +213,21 @@ def slide_html(*, index: int, total: int, slide: dict, kind: str, pack: dict, ta
       <span class="handle">@theerebusofficial</span>
       <span>{index + 1:02d} &nbsp;/&nbsp; {total:02d}</span>
     </footer>
+    {photo_credit}
   </div>
 </body>
 </html>"""
 
 
 def _launch_browser(p, *, headless: bool = True):
-    """Render with Brave (the user's only browser); fall back to Edge if Brave is missing."""
+    """Use Brave locally; bundled Chromium on Linux/cloud when Brave is absent."""
     brave = Path(r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe")
     if brave.exists():
         return p.chromium.launch(executable_path=str(brave), headless=headless)
-    return p.chromium.launch(channel="msedge", headless=headless)
+    msedge = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
+    if msedge.exists():
+        return p.chromium.launch(channel="msedge", headless=headless)
+    return p.chromium.launch(headless=headless)
 
 
 def _slide_list(pack: dict) -> list[dict]:
@@ -263,6 +291,19 @@ def render_carousel(draft_id: int, *, out_dir: str | Path | None = None, headles
     if paper_info and len(slides) >= 2:
         slides = [slides[0], {"_type": "paper", "title": "What the paper says", "arxiv_id": paper_info.get("arxiv_id", "")}] + slides[1:]
 
+    hero = None
+    hero_meta = pack.get("hero_image") or {}
+    if isinstance(hero_meta, dict) and hero_meta.get("path"):
+        hero_src = resolve_path(hero_meta["path"])
+        if hero_src.exists():
+            try:
+                hero_dest = base / "hero.jpg"
+                Image.open(hero_src).convert("RGB").save(hero_dest, "JPEG", quality=92, optimize=True)
+                hero = dict(hero_meta)
+                hero["file"] = hero_dest.name
+            except Exception as exc:  # noqa: BLE001
+                print(f"Hero image render warning: {type(exc).__name__}: {str(exc)[:120]}", flush=True)
+
     total = len(slides)
     html_files: list[tuple[Path, Path]] = []
     for idx, slide in enumerate(slides):
@@ -275,7 +316,7 @@ def render_carousel(draft_id: int, *, out_dir: str | Path | None = None, headles
             kind = "end"
         else:
             kind = "content"
-        markup = slide_html(index=idx, total=total, slide=slide, kind=kind, pack=pack, tag=tag, date_label=date_label, theme=theme_vars)
+        markup = slide_html(index=idx, total=total, slide=slide, kind=kind, pack=pack, tag=tag, date_label=date_label, theme=theme_vars, hero=hero)
         html_path = html_dir / f"slide_{idx + 1:02d}.html"
         html_path.write_text(markup, encoding="utf-8")
         png_path = base / f"slide_{idx + 1:02d}.png"
@@ -303,6 +344,11 @@ def render_carousel(draft_id: int, *, out_dir: str | Path | None = None, headles
         "slides": [str(path.relative_to(ROOT)) for path in images],
         "preview": str(preview_path.relative_to(ROOT)),
         "preview_size": list(preview_size),
+        "hero_image": (
+            {"credit": hero.get("credit"), "license": hero.get("license"), "source_url": hero.get("source_url"), "subject": hero.get("subject")}
+            if hero
+            else None
+        ),
         "paper_excerpt": {
             "page": paper_info.get("page"),
             "quote": paper_info.get("quote"),

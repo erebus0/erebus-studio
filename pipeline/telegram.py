@@ -263,10 +263,20 @@ def handle_update(conn, update: dict) -> bool:
             from .render_carousel import render_carousel
 
             manifest = render_carousel(draft_id)
-            send_text(
-                f"Draft #{draft_id}: carousel rendered ({manifest['slide_count']} slides). "
-                f"Preview saved at {manifest['preview']}. Publishing is the next stage."
-            )
+            try:
+                from .cloud_queue import next_slot, schedule_draft_to_cloud
+
+                when = next_slot()
+                result = schedule_draft_to_cloud(draft_id, when)
+                send_text(
+                    f"Draft #{draft_id} approved, rendered ({manifest['slide_count']} slides, {manifest.get('theme')} theme) "
+                    f"and scheduled in AWS for {when.strftime('%Y-%m-%d %I:%M %p %Z')}. You can close the laptop."
+                )
+            except Exception as cloud_exc:  # noqa: BLE001
+                send_text(
+                    f"Draft #{draft_id} is approved and rendered ({manifest['slide_count']} slides), but cloud scheduling failed: "
+                    f"{type(cloud_exc).__name__}: {str(cloud_exc)[:160]}"
+                )
         except Exception as exc:  # noqa: BLE001
             send_text(f"Draft #{draft_id} is approved, but carousel rendering failed: {type(exc).__name__}: {str(exc)[:180]}")
         return True

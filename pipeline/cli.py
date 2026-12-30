@@ -230,6 +230,18 @@ def cmd_cloud_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_produce(args: argparse.Namespace) -> int:
+    from .producer import produce_once
+
+    try:
+        result = produce_once(force=args.force)
+    except Exception as exc:  # noqa: BLE001
+        print("PRODUCE ERROR:", f"{type(exc).__name__}: {exc}")
+        return 1
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m pipeline.cli", description="AI News Studio collector")
     parser.add_argument("--config", default=None, help="Path to sources config JSON")
@@ -285,6 +297,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_cloud_status = sub.add_parser("cloud-status", help="Show the AWS cloud publisher queue")
     p_cloud_status.add_argument("--limit", type=int, default=30)
     p_cloud_status.set_defaults(func=cmd_cloud_status)
+
+    p_produce = sub.add_parser("produce", help="Collect news, draft the top new story, render and send to Telegram")
+    p_produce.add_argument("--force", action="store_true", help="Produce even if another draft is pending")
+    p_produce.set_defaults(func=cmd_produce)
     return parser
 
 
