@@ -51,7 +51,7 @@ def main() -> int:
                 hour, minute = (int(x) for x in slot.split(":"))
                 slot_dt = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
                 key = f"{now.date().isoformat()} {slot}"
-                if slot_dt <= now < slot_dt + timedelta(minutes=3):
+                if slot_dt <= now < slot_dt + timedelta(minutes=20):
                     if state.get("last_slot") == key:
                         continue
                     print(f"[{now.isoformat(timespec='seconds')}] Running producer for slot {key}", flush=True)
