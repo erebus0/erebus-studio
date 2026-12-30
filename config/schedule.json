@@ -1,11 +1,19 @@
 {
   "timezone": "Asia/Kolkata",
   "enabled": true,
-  "routine_slots": ["09:00", "20:30"],
-  "event_day_slots": ["09:00", "13:30", "20:30"],
+  "routine_slots": [
+    "09:00",
+    "13:30",
+    "20:30"
+  ],
+  "event_day_slots": [
+    "09:00",
+    "13:30",
+    "20:30"
+  ],
   "event_dates": [],
   "grace_minutes": 45,
   "approval_lead_minutes": 45,
   "max_posts_per_day": 3,
-  "notes": "The auto-publish task runs every 15 minutes. It publishes the oldest approved, unpublished draft only during 09:00-09:45 or 20:30-21:15 IST (or event-day slots when the date is listed in event_dates)."
+  "notes": "Three daily slots (09:00, 13:30, 20:30 IST). Cloud queue picks the next free slot; Reels and carousels share the same ceiling. Producer runs at 07:30, 11:30, 18:30 IST."
 }

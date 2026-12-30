@@ -1,6 +1,6 @@
 r"""Always-on cloud studio worker.
 
-At 07:30 and 18:30 IST it runs the producer once:
+At 07:30, 11:30 and 18:30 IST it runs the producer once:
   collect -> draft top new story -> render carousel -> send to Telegram.
 The separate `approval listen` service handles: Approve -> render -> schedule to AWS.
 """
@@ -20,7 +20,7 @@ from pipeline.telegram import send_text
 from pipeline.voice import create_custom_voice, load_config as load_voice_config, voice_status
 
 TZ = ZoneInfo("Asia/Kolkata")
-SLOTS = ["07:30", "18:30"]
+SLOTS = ["07:30", "11:30", "18:30"]
 STATE = ROOT / "data" / "worker_state.json"
 
 
@@ -37,7 +37,7 @@ def _save(state: dict) -> None:
 
 
 def main() -> int:
-    print("Studio worker started (slots 07:30 and 18:30 IST).", flush=True)
+    print("Studio worker started (producer slots 07:30, 11:30, 18:30 IST).", flush=True)
     last_sync = 0.0
     last_voice_check = 0.0
     while True:

@@ -53,9 +53,10 @@ Return one strict JSON object with exactly these keys:
 }
 
 FORMAT GUIDANCE
-- Reel: 20-40 seconds, 55-95 spoken words. First frame is a 6-12 word headline. Give 4-6 frames with time ranges. Start with the news, not "Hey guys".
-- Carousel: 5-8 slides. Slide 1 is a cover with a 6-10 word statement. Each slide has one idea. The final slide points to the source.
-- Use "both" when the story is strong enough for a Reel and has enough substance for a carousel. Use "reel" for quick visual news and "carousel" for explainers.
+- Reels are the priority format. Default to "reel" for fast-moving news. Always include a complete reel_script (5-6 frames, 55-95 spoken words, 25-40 seconds) even when format_recommendation is "both".
+- Reel: first frame is a 6-12 word headline. Give 4-6 frames with time ranges, on_screen text, voiceover and a visual direction. Start with the news, not "Hey guys".
+- Carousel: only recommend "both" or "carousel" when the story has enough substance to add real context beyond a Reel. When used: 5-8 slides, slide 1 is a cover with a 6-10 word statement, one idea per slide, final slide points to the source.
+- Still always fill carousel_slides as a fallback, even for Reel-first drafts.
 """
 
 

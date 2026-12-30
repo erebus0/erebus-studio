@@ -163,10 +163,13 @@ def send_draft_message(conn, draft_id: int) -> int:
     keyboard = {
         "inline_keyboard": [
             [
-                {"text": "Approve", "callback_data": f"approve:{draft_id}"},
+                {"text": "Approve as Reel", "callback_data": f"approve_reel:{draft_id}"},
+                {"text": "Approve carousel", "callback_data": f"approve:{draft_id}"},
+            ],
+            [
                 {"text": "Regenerate", "callback_data": f"regen:{draft_id}"},
                 {"text": "Reject", "callback_data": f"reject:{draft_id}"},
-            ]
+            ],
         ]
     }
     last_message_id = 0
@@ -245,6 +248,46 @@ def handle_update(conn, update: dict) -> bool:
 
     story_id = int(draft["story_id"])
     now = iso(utc_now())
+
+    if action == "approve_reel":
+        if draft["status"] in ("scheduled", "published", "rejected", "superseded"):
+            _answer_callback(callback_id, f"Already {draft['status']}.")
+            return True
+        if draft["status"] != "approved":
+            conn.execute(
+                "UPDATE drafts SET status = 'approved', approved_at = ?, updated_at = ? WHERE id = ?",
+                (now, now, draft_id),
+            )
+            conn.execute("UPDATE stories SET status = 'approved', updated_at = ? WHERE id = ?", (now, story_id))
+            conn.commit()
+        _remove_keyboard(chat_id, message_id)
+        _answer_callback(callback_id, "Approved - rendering Reel")
+        send_text(f"Draft #{draft_id} approved as a Reel. Rendering now (about a minute)...",)
+        try:
+            from .cloud_queue import next_slot, schedule_reel_to_cloud
+            from .render_reel import render_reel
+
+            manifest = render_reel(draft_id)
+            when = next_slot()
+            result = schedule_reel_to_cloud(draft_id, when)
+            conn.execute(
+                "UPDATE drafts SET status = 'scheduled', updated_at = ? WHERE id = ? AND status NOT IN ('published')",
+                (iso(utc_now()), draft_id),
+            )
+            conn.commit()
+            voice_kind = manifest.get("voice", {}).get("kind", "fallback")
+            if voice_kind == "custom":
+                voice_label = "your cloned voice"
+            else:
+                voice_label = f"FALLBACK voice ({manifest.get('voice', {}).get('voice_id', 'Matthew')}) ? cloned voice is not active yet"
+            send_text(
+                f"Reel for Draft #{draft_id} is rendered ({manifest.get('duration_seconds')}s, {manifest.get('scene_count')} scenes, "
+                f"{len(manifest.get('images', []))} photo(s)) and scheduled in AWS for {when.strftime('%Y-%m-%d %I:%M %p %Z')}. "
+                f"Voice: {voice_label}. You can close the laptop."
+            )
+        except Exception as exc:  # noqa: BLE001
+            send_text(f"Could not render/schedule Reel for Draft #{draft_id}: {type(exc).__name__}: {str(exc)[:220]}")
+        return True
 
     if action == "approve":
         if draft["status"] == "approved":
