@@ -78,6 +78,7 @@ def _iam(iam) -> str:
         "Statement": [
             {"Effect": "Allow", "Action": ["s3:ListBucket"], "Resource": f"arn:aws:s3:::{bucket}"},
             {"Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], "Resource": f"arn:aws:s3:::{bucket}/*"},
+            {"Effect": "Allow", "Action": ["polly:SynthesizeSpeech", "polly:DescribeVoices", "polly:GetVoice", "polly:CreateVoice", "polly:DeleteVoice"], "Resource": "*"},
         ],
     }
     iam.put_role_policy(RoleName=ROLE_NAME, PolicyName="erebus-studio-s3-access", PolicyDocument=json.dumps(policy))
@@ -113,6 +114,8 @@ aws s3 cp s3://{bucket}/config/studio.env /opt/erebus/.env --region {REGION}
 chmod 600 /opt/erebus/.env
 mkdir -p /opt/erebus/data /opt/erebus/logs
 aws s3 cp s3://{bucket}/config/studio_seed.db /opt/erebus/data/news.db --region {REGION} || true
+mkdir -p /opt/erebus/data/voice/from_channel
+aws s3 cp s3://{bucket}/config/voice/ /opt/erebus/data/voice/from_channel/ --recursive --region {REGION} || true
 python3 -m venv /opt/erebus/.venv
 /opt/erebus/.venv/bin/pip install --upgrade pip
 /opt/erebus/.venv/bin/pip install -r /opt/erebus/requirements.txt

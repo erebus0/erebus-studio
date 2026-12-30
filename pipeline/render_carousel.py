@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import html
 import json
+import re
 import time
 from datetime import datetime
 from pathlib import Path
@@ -112,11 +113,12 @@ def slide_html(*, index: int, total: int, slide: dict, kind: str, pack: dict, ta
           <p class="body-text {body_cls}">{esc(body)}</p>
         """
 
-    use_hero = bool(hero and kind == "cover")
-    hero_bg = '<div class="hero-bg"><img src="../hero.jpg" alt=""></div>' if use_hero else ""
+    use_hero = bool(hero and hero.get("file") and kind in ("cover", "content"))
+    hero_mode = (hero or {}).get("mode", "half") if use_hero else ""
+    hero_bg = f'<div class="hero-bg"><img src="../{esc((hero or {}).get("file"))}" alt=""></div>' if use_hero else ""
     credit = (hero or {}).get("credit") or ""
     photo_credit = f'<div class="photo-credit">{esc(credit)}</div>' if use_hero and credit else ""
-    body_class = ' class="has-hero"' if use_hero else ""
+    body_class = f' class="has-hero has-hero-{hero_mode}"' if use_hero else ""
 
     return f"""<!doctype html>
 <html lang="en">
@@ -146,9 +148,13 @@ def slide_html(*, index: int, total: int, slide: dict, kind: str, pack: dict, ta
     background-image: radial-gradient(color-mix(in srgb, var(--ink) 8%, transparent) 0.7px, transparent 0.7px);
     background-size: 5px 5px; pointer-events: none; }}
   .hero-bg {{ position: absolute; inset: 0; z-index: 0; overflow: hidden; }}
-  .hero-bg img {{ position: absolute; right: 0; top: 0; width: 64%; height: 100%; object-fit: cover; object-position: 50% 18%; filter: saturate(.82) contrast(1.02); }}
-  .hero-bg::after {{ content: ""; position: absolute; inset: 0;
+  .hero-bg img {{ position: absolute; top: 0; height: 100%; object-fit: cover; filter: saturate(.82) contrast(1.02); }}
+  .has-hero-half .hero-bg img {{ right: 0; width: 64%; object-position: 50% 18%; }}
+  .has-hero-half .hero-bg::after {{ content: ""; position: absolute; inset: 0;
     background: linear-gradient(90deg, var(--bg-a) 0%, var(--bg-a) 34%, color-mix(in srgb, var(--bg-a) 88%, transparent) 47%, color-mix(in srgb, var(--bg-a) 26%, transparent) 63%, transparent 80%); }}
+  .has-hero-full .hero-bg img {{ left: 0; width: 100%; object-position: 50% 28%; filter: saturate(.70) contrast(1.03); }}
+  .has-hero-full .hero-bg::after {{ content: ""; position: absolute; inset: 0;
+    background: linear-gradient(180deg, color-mix(in srgb, var(--bg-a) 87%, transparent) 0%, color-mix(in srgb, var(--bg-a) 79%, transparent) 48%, color-mix(in srgb, var(--bg-a) 91%, transparent) 100%); }}
   .frame {{ position: relative; z-index: 2; width: 1080px; height: 1350px; padding: 58px 72px 50px; display: flex; flex-direction: column; }}
   .frame::before {{ content: ""; position: absolute; inset: 26px; border: 1px solid color-mix(in srgb, var(--ink) 16%, transparent); pointer-events: none; }}
   .frame::after {{ content: ""; position: absolute; left: 72px; right: 72px; top: 120px; height: 1px; background: color-mix(in srgb, var(--ink) 18%, transparent); }}
@@ -186,15 +192,25 @@ def slide_html(*, index: int, total: int, slide: dict, kind: str, pack: dict, ta
   .end-box {{ border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); padding: 30px 2px; color: var(--soft); font-size: 30px; line-height: 1.5; }}
   footer {{ display: flex; justify-content: space-between; align-items: center; height: 38px; font-size: 19px; font-weight: 600; color: var(--muted); letter-spacing: .04em; }}
   .handle {{ color: var(--ink); }}
-  body.has-hero .frame main {{ max-width: 620px; }}
-  body.has-hero h1.t-xl {{ font-size: 92px; }}
-  body.has-hero h1.t-lg {{ font-size: 80px; }}
-  body.has-hero h1.t-md {{ font-size: 70px; }}
-  body.has-hero .cover-sub {{ max-width: 580px; }}
-  body.has-hero .cover-sub.b-lg {{ font-size: 33px; }}
-  body.has-hero .cover-sub.b-md {{ font-size: 29px; }}
   body.has-hero .tag {{ background: color-mix(in srgb, var(--bg-a) 76%, transparent); padding: 5px 10px; }}
   body.has-hero footer span:last-child {{ background: color-mix(in srgb, var(--bg-a) 76%, transparent); padding: 3px 8px; }}
+  body.has-hero-half .frame main {{ max-width: 620px; }}
+  body.has-hero-half h1.t-xl {{ font-size: 92px; }}
+  body.has-hero-half h1.t-lg {{ font-size: 80px; }}
+  body.has-hero-half h1.t-md {{ font-size: 70px; }}
+  body.has-hero-half h2.t-md {{ font-size: 68px; }}
+  body.has-hero-half h2.t-sm {{ font-size: 58px; }}
+  body.has-hero-half h2.t-xs {{ font-size: 50px; }}
+  body.has-hero-half .cover-sub {{ max-width: 580px; }}
+  body.has-hero-half .cover-sub.b-lg {{ font-size: 33px; }}
+  body.has-hero-half .cover-sub.b-md {{ font-size: 29px; }}
+  body.has-hero-half .body-text {{ max-width: 580px; }}
+  body.has-hero-half .body-text.b-xl {{ font-size: 37px; }}
+  body.has-hero-half .body-text.b-lg {{ font-size: 34px; }}
+  body.has-hero-half .body-text.b-md {{ font-size: 30px; }}
+  body.has-hero-full .frame main {{ max-width: 900px; }}
+  body.has-hero-full .cover-sub {{ max-width: 820px; }}
+  body.has-hero-full .body-text {{ max-width: 820px; }}
   .photo-credit {{ position: absolute; right: 72px; bottom: 104px; z-index: 3; max-width: 390px; padding: 6px 10px;
     font-size: 14px; line-height: 1.28; letter-spacing: .015em; text-align: right; color: var(--soft);
     background: color-mix(in srgb, var(--bg-a) 82%, transparent); border: 1px solid color-mix(in srgb, var(--ink) 12%, transparent); border-radius: 2px; }}
@@ -291,21 +307,36 @@ def render_carousel(draft_id: int, *, out_dir: str | Path | None = None, headles
     if paper_info and len(slides) >= 2:
         slides = [slides[0], {"_type": "paper", "title": "What the paper says", "arxiv_id": paper_info.get("arxiv_id", "")}] + slides[1:]
 
-    hero = None
-    hero_meta = pack.get("hero_image") or {}
-    if isinstance(hero_meta, dict) and hero_meta.get("path"):
-        hero_src = resolve_path(hero_meta["path"])
-        if hero_src.exists():
-            try:
-                hero_dest = base / "hero.jpg"
-                Image.open(hero_src).convert("RGB").save(hero_dest, "JPEG", quality=92, optimize=True)
-                hero = dict(hero_meta)
-                hero["file"] = hero_dest.name
-            except Exception as exc:  # noqa: BLE001
-                print(f"Hero image render warning: {type(exc).__name__}: {str(exc)[:120]}", flush=True)
+    hero_specs: list[dict] = []
+    raw_images = list(pack.get("images") or [])
+    if not raw_images and isinstance(pack.get("hero_image"), dict):
+        raw_images = [pack["hero_image"]]
+    for meta in raw_images:
+        if not isinstance(meta, dict) or not meta.get("path"):
+            continue
+        hero_src = resolve_path(meta["path"])
+        if not hero_src.exists():
+            continue
+        try:
+            hero_dest = base / f"hero_{len(hero_specs) + 1}.jpg"
+            Image.open(hero_src).convert("RGB").save(hero_dest, "JPEG", quality=92, optimize=True)
+            spec = dict(meta)
+            spec["file"] = hero_dest.name
+            hero_specs.append(spec)
+        except Exception as exc:  # noqa: BLE001
+            print(f"Hero image render warning: {type(exc).__name__}: {str(exc)[:120]}", flush=True)
+    hero = hero_specs[0] if hero_specs else None
 
     total = len(slides)
     html_files: list[tuple[Path, Path]] = []
+    generic_tokens = {
+        "building", "times", "platforms", "corporation", "company", "group", "news", "media",
+        "technologies", "technology", "foundation", "university", "institute", "headquarters",
+    }
+    fallback_idx = 1 % len(hero_specs) if len(hero_specs) >= 2 else 0
+    last_idx = None
+    content_k = 0
+    overrides = pack.get("slide_images") or {}
     for idx, slide in enumerate(slides):
         explicit_type = slide.get("_type")
         if explicit_type:
@@ -316,7 +347,61 @@ def render_carousel(draft_id: int, *, out_dir: str | Path | None = None, headles
             kind = "end"
         else:
             kind = "content"
-        markup = slide_html(index=idx, total=total, slide=slide, kind=kind, pack=pack, tag=tag, date_label=date_label, theme=theme_vars, hero=hero)
+        slide_hero = None
+        if hero_specs and kind in ("cover", "content"):
+            if kind == "content":
+                content_k += 1
+            override = overrides.get(str(idx + 1)) if isinstance(overrides, dict) else None
+            if override is None and isinstance(overrides, dict):
+                override = overrides.get(idx + 1)
+            override_idx = None
+            override_mode = None
+            if isinstance(override, int):
+                override_idx = override
+            elif isinstance(override, dict):
+                override_idx = override.get("index")
+                override_mode = override.get("mode")
+            if override_idx is not None and 0 <= int(override_idx) < len(hero_specs):
+                spec = dict(hero_specs[int(override_idx)])
+                default_mode = "half" if kind == "cover" else ("full" if content_k % 2 == 1 else "half")
+                spec["mode"] = override_mode or default_mode
+                slide_hero = spec
+                last_idx = int(override_idx)
+            elif kind == "cover":
+                spec = dict(hero_specs[0])
+                spec["mode"] = "half"
+                slide_hero = spec
+                last_idx = 0
+            else:
+                probe = " ".join(
+                    [str(slide.get("title") or ""), str(slide.get("body") or ""), str(slide.get("visual") or "")]
+                ).lower()
+                candidate_idx = None
+                for image_idx, spec in enumerate(hero_specs):
+                    subject = str(spec.get("subject") or spec.get("query") or "").lower().strip()
+                    if not subject:
+                        continue
+                    tokens = [
+                        tok for tok in re.split(r"[^a-z0-9]+", subject)
+                        if len(tok) >= 4 and tok not in generic_tokens
+                    ]
+                    if subject in probe or (tokens and any(tok in probe for tok in tokens)):
+                        candidate_idx = image_idx
+                        break
+                if len(hero_specs) == 1:
+                    candidate_idx = 0 if content_k % 2 == 1 else None
+                elif candidate_idx is None:
+                    candidate_idx = fallback_idx % len(hero_specs)
+                    if candidate_idx == last_idx:
+                        fallback_idx += 1
+                        candidate_idx = fallback_idx % len(hero_specs)
+                    fallback_idx += 1
+                if candidate_idx is not None:
+                    spec = dict(hero_specs[candidate_idx])
+                    spec["mode"] = "full" if content_k % 2 == 1 else "half"
+                    slide_hero = spec
+                    last_idx = candidate_idx
+        markup = slide_html(index=idx, total=total, slide=slide, kind=kind, pack=pack, tag=tag, date_label=date_label, theme=theme_vars, hero=slide_hero)
         html_path = html_dir / f"slide_{idx + 1:02d}.html"
         html_path.write_text(markup, encoding="utf-8")
         png_path = base / f"slide_{idx + 1:02d}.png"
@@ -349,6 +434,10 @@ def render_carousel(draft_id: int, *, out_dir: str | Path | None = None, headles
             if hero
             else None
         ),
+        "images": [
+            {"subject": spec.get("subject"), "credit": spec.get("credit"), "license": spec.get("license"), "source_url": spec.get("source_url"), "file": spec.get("file")}
+            for spec in hero_specs
+        ],
         "paper_excerpt": {
             "page": paper_info.get("page"),
             "quote": paper_info.get("quote"),

@@ -230,6 +230,49 @@ def cmd_cloud_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_reel(args: argparse.Namespace) -> int:
+    from .render_reel import render_reel
+
+    try:
+        manifest = render_reel(args.draft_id, theme=args.theme)
+    except Exception as exc:  # noqa: BLE001
+        print("REEL ERROR:", f"{type(exc).__name__}: {exc}")
+        return 1
+    print(f"Rendered Reel in {manifest['seconds']}s: {manifest['video']} ({manifest['video_bytes']} bytes, {manifest['duration_seconds']}s)")
+    print(f"Voice: {manifest['voice']['kind']} ({manifest['voice']['voice_id']}) | Images: {len(manifest['images'])} | Scenes: {manifest['scene_count']}")
+    print("Preview:", manifest["preview"])
+    return 0
+
+
+def cmd_schedule_reel(args: argparse.Namespace) -> int:
+    from .cloud_queue import next_slot, schedule_reel_to_cloud
+
+    try:
+        when = args.at or next_slot()
+        result = schedule_reel_to_cloud(args.draft_id, when)
+    except Exception as exc:  # noqa: BLE001
+        print("SCHEDULE REEL ERROR:", f"{type(exc).__name__}: {exc}")
+        return 1
+    print(f"Scheduled Reel for draft #{args.draft_id} to cloud: {result['publish_at']} (UTC {result['publish_at_utc']})")
+    print(f"Queue: {result['queue_key']} | {result['bytes']} bytes | bucket {result['bucket']}")
+    return 0
+
+
+def cmd_voice_create(args: argparse.Namespace) -> int:
+    from .voice import create_custom_voice
+
+    result = create_custom_voice()
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+    return 0 if result.get("ok") else 1
+
+
+def cmd_voice_status(args: argparse.Namespace) -> int:
+    from .voice import load_config, voice_status
+
+    print(json.dumps({"config": load_config(), "status": voice_status()}, ensure_ascii=False, indent=2))
+    return 0
+
+
 def cmd_sync_cloud(args: argparse.Namespace) -> int:
     from .cloud_queue import sync_cloud_queue
 
@@ -309,6 +352,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_cloud_status = sub.add_parser("cloud-status", help="Show the AWS cloud publisher queue")
     p_cloud_status.add_argument("--limit", type=int, default=30)
     p_cloud_status.set_defaults(func=cmd_cloud_status)
+
+    p_reel = sub.add_parser("reel", help="Render a 1080x1920 Reel from a draft's reel_script")
+    p_reel.add_argument("--draft-id", type=int, required=True)
+    p_reel.add_argument("--theme", default=None)
+    p_reel.set_defaults(func=cmd_reel)
+
+    p_sched_reel = sub.add_parser("schedule-reel", help="Upload a rendered Reel to the AWS publish queue")
+    p_sched_reel.add_argument("--draft-id", type=int, required=True)
+    p_sched_reel.add_argument("--at", default=None)
+    p_sched_reel.set_defaults(func=cmd_schedule_reel)
+
+    p_vc = sub.add_parser("voice-create", help="Create the Polly custom voice from channel recordings")
+    p_vc.set_defaults(func=cmd_voice_create)
+
+    p_vs = sub.add_parser("voice-status", help="Show voice clone config and status")
+    p_vs.set_defaults(func=cmd_voice_status)
 
     p_sync = sub.add_parser("sync-cloud", help="Record cloud-published posts in the local database")
     p_sync.set_defaults(func=cmd_sync_cloud)

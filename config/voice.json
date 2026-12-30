@@ -1,0 +1,15 @@
+{
+  "provider": "polly",
+  "region": "us-east-1",
+  "engine": "generative",
+  "custom_voice_name": "ErebusChandra",
+  "custom_voice_id": "",
+  "custom_voice_status": "",
+  "fallback_voice_id": "Matthew",
+  "language_code": "en-US",
+  "source_files": [
+    "data/voice/from_channel/voice_intro.mp3",
+    "data/voice/from_channel/voice_built.mp3",
+    "data/voice/from_channel/voice_paradox.mp3"
+  ]
+}

@@ -129,25 +129,66 @@ def resolve_wikipedia_image(subject: str, *, folder: str = "data/assets/hero") -
         return None
 
 
+def resolve_wikipedia_images(subjects: list[str], *, limit: int = 4) -> list[dict]:
+    images: list[dict] = []
+    seen_paths: set[str] = set()
+    for subject in subjects:
+        if len(images) >= limit:
+            break
+        subject = (subject or "").strip()
+        if not subject:
+            continue
+        hero = resolve_wikipedia_image(subject)
+        if hero and hero.get("path") not in seen_paths:
+            images.append(hero)
+            seen_paths.add(hero["path"])
+    return images
+
+
+def _add_photo_credits(caption: str, images: list[dict]) -> str:
+    if not images:
+        return caption
+    if "photo:" in caption.lower() or "photos:" in caption.lower():
+        return caption
+    lines = []
+    for hero in images:
+        credit = hero.get("credit") or ""
+        if not credit:
+            continue
+        if hero.get("license_url"):
+            credit = f"{credit} ({hero['license_url']})"
+        lines.append(credit)
+    if not lines:
+        return caption
+    prefix = "Photo: " if len(lines) == 1 else "Photos: "
+    body = "; ".join(line[len("Photo: "):] if line.startswith("Photo: ") else line for line in lines)
+    credit_line = prefix + body
+    rows = caption.splitlines()
+    idx = next((i for i, line in enumerate(rows) if line.strip().startswith("#")), len(rows))
+    rows.insert(idx, "")
+    rows.insert(idx + 1, credit_line)
+    return "\n".join(rows).strip()[:2200]
+
+
 def attach_hero_image(pack: dict) -> dict | None:
-    """Find and attach a contextual photo to a draft pack (non-fatal)."""
+    """Find and attach up to four contextual photos to a draft pack (non-fatal)."""
+    if pack.get("images"):
+        return pack["images"][0]
     if pack.get("hero_image"):
         return pack["hero_image"]
-    subject = (pack.get("image_subject") or "").strip()
-    if not subject:
+    subjects = pack.get("image_subjects") or []
+    if not isinstance(subjects, list):
+        subjects = [subjects]
+    if pack.get("image_subject"):
+        subjects = list(subjects) + [pack["image_subject"]]
+    images = resolve_wikipedia_images([str(x) for x in subjects if x], limit=4)
+    if not images:
         return None
-    hero = resolve_wikipedia_image(subject)
-    if not hero:
-        return None
-    pack["hero_image"] = hero
-    credit = f"{hero['credit']} ({hero['license']})" if hero.get("license") and hero["license"] not in hero["credit"] else hero["credit"]
-    if hero.get("license_url"):
-        credit = f"{credit} {hero['license_url']}"
-    caption = (pack.get("caption") or "").strip()
-    if "photo:" not in caption.lower():
-        caption = (caption + "\n\n" + credit).strip()
-    pack["caption"] = caption[:2200]
-    return hero
+    pack["images"] = images
+    pack["hero_image"] = images[0]
+    pack["image_subjects"] = [str(x) for x in subjects if x][:4]
+    pack["caption"] = _add_photo_credits((pack.get("caption") or "").strip(), images)
+    return images[0]
 
 
 if __name__ == "__main__":

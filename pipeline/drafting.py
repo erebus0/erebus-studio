@@ -32,7 +32,7 @@ Return one strict JSON object with exactly these keys:
   "headline": "max 10 words, factual, no clickbait",
   "summary": "2-3 sentences explaining what happened",
   "why_it_matters": ["1-2 short bullets"],
-  "image_subject": "name of the main person (or organization/product) in the story for a contextual photo, or empty string if none",
+  "image_subjects": ["up to 3 names of the main people, organizations or products in the story for contextual photos, most relevant first; [] if none"],
   "format_recommendation": "reel | carousel | both",
   "caption": "complete Instagram caption: first two lines carry hook + stake; then 2-4 short paragraphs; final lines include 'Source: <publisher>' and 3-5 hashtags",
   "hashtags": ["#tag1", "#tag2", "#tag3"],
@@ -79,6 +79,7 @@ def validate_pack(data: dict[str, Any], items: list[dict[str, Any]]) -> dict[str
         "headline": as_text(data.get("headline"))[:180],
         "summary": as_text(data.get("summary"))[:900],
         "why_it_matters": [as_text(x) for x in as_list(data.get("why_it_matters"))][:3],
+        "image_subjects": [as_text(x)[:90] for x in as_list(data.get("image_subjects")) if as_text(x)][:4],
         "image_subject": as_text(data.get("image_subject"))[:90],
         "format_recommendation": as_text(data.get("format_recommendation")).lower() or "both",
         "caption": as_text(data.get("caption"))[:2200],
@@ -89,6 +90,8 @@ def validate_pack(data: dict[str, Any], items: list[dict[str, Any]]) -> dict[str
         "source_urls": [],
         "needs_more_info": bool(data.get("needs_more_info", False)),
     }
+    if not pack["image_subjects"] and pack["image_subject"]:
+        pack["image_subjects"] = [pack["image_subject"]]
 
     if pack["format_recommendation"] not in {"reel", "carousel", "both"}:
         pack["format_recommendation"] = "both"

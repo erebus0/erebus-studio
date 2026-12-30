@@ -156,6 +156,60 @@ def schedule_draft_to_cloud(draft_id: int, publish_at: str | datetime) -> dict:
         conn.close()
 
 
+def schedule_reel_to_cloud(draft_id: int, publish_at: str | datetime) -> dict:
+    """Upload an already-rendered Reel MP4 to S3 queue without changing carousel status."""
+    cfg, s3 = _client()
+    config = load_sources_config()
+    conn = connect(config["settings"].get("db_path", "data/news.db"))
+    try:
+        draft = get_draft(conn, draft_id)
+        if draft["status"] in ("rejected", "superseded"):
+            raise RuntimeError(f"Draft #{draft_id} is '{draft['status']}'; cannot schedule a Reel")
+        pack = draft["pack"]
+        caption = (pack.get("caption") or "").strip()
+        if not caption:
+            raise RuntimeError("Draft has no caption")
+        video = ROOT / "data" / "renders" / f"draft_{draft_id}" / "reel" / f"draft_{draft_id}_reel.mp4"
+        if not video.exists() or video.stat().st_size < 50_000:
+            raise RuntimeError(f"Reel video missing for draft #{draft_id}; render it first")
+        if isinstance(publish_at, str):
+            at = datetime.fromisoformat(publish_at.replace("Z", "+00:00"))
+            if at.tzinfo is None:
+                at = at.replace(tzinfo=ZoneInfo(load_schedule_timezone()))
+        else:
+            at = publish_at
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=ZoneInfo(load_schedule_timezone()))
+        at_utc = at.astimezone(timezone.utc)
+        if at_utc <= datetime.now(timezone.utc):
+            raise RuntimeError("publish_at must be in the future")
+        bundle_hash = hashlib.sha1(("reel:%s:%s" % (draft_id, at_utc.isoformat())).encode()).hexdigest()[:8]
+        media_key = f"posts/draft_{draft_id}/{bundle_hash}/draft_{draft_id}_reel.mp4"
+        s3.put_object(
+            Bucket=cfg["bucket"], Key=media_key, Body=video.read_bytes(), ContentType="video/mp4",
+            Metadata={"draft-id": str(draft_id), "media-type": "reel"},
+        )
+        created = datetime.now(timezone.utc)
+        queue_id = f"reel-{draft_id}-{at_utc.strftime('%Y%m%dT%H%M')}-{uuid.uuid4().hex[:6]}"
+        item = {
+            "queue_id": queue_id,
+            "draft_id": draft_id,
+            "media_type": "reel",
+            "media_key": media_key,
+            "publish_at": at.isoformat(timespec="seconds"),
+            "publish_at_utc": at_utc.isoformat(timespec="seconds"),
+            "caption": caption[:2200],
+            "status": "scheduled",
+            "created_at": created.isoformat(timespec="seconds"),
+            "attempts": 0,
+        }
+        queue_key = f"queue/{queue_id}.json"
+        s3.put_object(Bucket=cfg["bucket"], Key=queue_key, Body=json.dumps(item, ensure_ascii=False, indent=2).encode("utf-8"), ContentType="application/json")
+        return {"queue_id": queue_id, "queue_key": queue_key, "publish_at": item["publish_at"], "publish_at_utc": item["publish_at_utc"], "media_key": media_key, "bytes": video.stat().st_size, "bucket": cfg["bucket"]}
+    finally:
+        conn.close()
+
+
 def sync_cloud_queue(conn=None) -> dict:
     """Pull final cloud publish results back into the local SQLite DB."""
     cfg, s3 = _client()

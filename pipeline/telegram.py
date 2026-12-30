@@ -270,7 +270,12 @@ def handle_update(conn, update: dict) -> bool:
                 result = schedule_draft_to_cloud(draft_id, when)
                 send_text(
                     f"Draft #{draft_id} approved, rendered ({manifest['slide_count']} slides, {manifest.get('theme')} theme) "
-                    f"and scheduled in AWS for {when.strftime('%Y-%m-%d %I:%M %p %Z')}. You can close the laptop."
+                    f"and scheduled in AWS for {when.strftime('%Y-%m-%d %I:%M %p %Z')}. You can close the laptop.",
+                    reply_markup={
+                        "inline_keyboard": [
+                            [{"text": "Render & schedule Reel", "callback_data": f"reel:{draft_id}"}]
+                        ]
+                    },
                 )
             except Exception as cloud_exc:  # noqa: BLE001
                 send_text(
@@ -306,6 +311,27 @@ def handle_update(conn, update: dict) -> bool:
             send_draft_message(conn, new_id)
         except (LLMError, Exception) as exc:  # noqa: BLE001
             send_text(f"Could not regenerate draft #{draft_id}: {str(exc)[:300]}")
+        return True
+
+    if action == "reel":
+        _answer_callback(callback_id, "Rendering Reel...")
+        _remove_keyboard(chat_id, message_id)
+        send_text(f"Rendering the Reel for Draft #{draft_id}. This takes about a minute...")
+        try:
+            from .cloud_queue import next_slot, schedule_reel_to_cloud
+            from .render_reel import render_reel
+
+            manifest = render_reel(draft_id)
+            when = next_slot()
+            result = schedule_reel_to_cloud(draft_id, when)
+            voice_kind = manifest.get("voice", {}).get("kind", "fallback")
+            voice_label = "cloned voice" if voice_kind == "custom" else f"fallback voice ({manifest.get('voice', {}).get('voice_id', 'Matthew')})"
+            send_text(
+                f"Reel for Draft #{draft_id} is rendered ({manifest.get('duration_seconds')}s, {manifest.get('scene_count')} scenes, {voice_label}, {len(manifest.get('images', []))} photo(s)) "
+                f"and scheduled in AWS for {when.strftime('%Y-%m-%d %I:%M %p %Z')}. You can close the laptop."
+            )
+        except Exception as exc:  # noqa: BLE001
+            send_text(f"Could not render/schedule Reel for Draft #{draft_id}: {type(exc).__name__}: {str(exc)[:220]}")
         return True
 
     _answer_callback(callback_id, "Unknown action.")
