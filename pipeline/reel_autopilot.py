@@ -129,7 +129,14 @@ def produce_autopilot_reel(*, buffer: int = 2, force: bool = False) -> dict:
             print("Autopilot: no eligible un-drafted story found.", flush=True)
             return {"status": "no_story"}
 
-        draft_id, pack = create_draft(conn, story_id)
+        try:
+            draft_id, pack = create_draft(conn, story_id)
+        except Exception as exc:  # noqa: BLE001
+            now = iso(utc_now())
+            conn.execute("UPDATE stories SET status = 'failed', updated_at = ? WHERE id = ?", (now, story_id))
+            conn.commit()
+            print(f"Autopilot: drafting failed for story {story_id}: {type(exc).__name__}: {str(exc)[:180]}", flush=True)
+            return {"status": "error", "stage": "drafting", "story_id": story_id, "error": f"{type(exc).__name__}: {str(exc)[:160]}"}
         headline = pack.get("headline") or ""
         print(f"Autopilot: created draft #{draft_id} for story {story_id}: {headline[:100]}", flush=True)
 
