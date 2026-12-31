@@ -60,15 +60,14 @@ def _occupied_cloud_slots(cfg: dict, s3) -> list[datetime]:
     return occupied
 
 
-def next_slot(now: datetime | None = None) -> datetime:
+def _next_free_slot(now: datetime | None, slots: list[str], *, min_lead_minutes: int = 5) -> datetime:
     from .scheduler import load_schedule
 
     schedule = load_schedule()
     tz = ZoneInfo(schedule.get("timezone", "Asia/Kolkata"))
     now_local = now.astimezone(tz) if now else datetime.now(tz)
     lead_minutes = int(schedule.get("approval_lead_minutes", 45))
-    earliest = now_local + timedelta(minutes=min(lead_minutes, 15))
-    slots = list(schedule.get("routine_slots") or ["09:00", "20:30"])
+    earliest = now_local + timedelta(minutes=min(lead_minutes, min_lead_minutes))
     occupied: list[datetime] = []
     try:
         cfg, s3 = _client()
@@ -76,7 +75,7 @@ def next_slot(now: datetime | None = None) -> datetime:
     except Exception:
         occupied = []
     candidates = []
-    for day_offset in range(0, 7):
+    for day_offset in range(0, 8):
         day = (now_local + timedelta(days=day_offset)).date()
         for slot in slots:
             hour, minute = (int(x) for x in str(slot).split(":", 1))
@@ -90,6 +89,22 @@ def next_slot(now: datetime | None = None) -> datetime:
     if not candidates:
         raise RuntimeError("No upcoming schedule slot found")
     return min(candidates)
+
+
+def next_slot(now: datetime | None = None) -> datetime:
+    from .scheduler import load_schedule
+
+    schedule = load_schedule()
+    slots = list(schedule.get("routine_slots") or ["09:00", "20:30"])
+    return _next_free_slot(now, slots, min_lead_minutes=15)
+
+
+def next_reel_slot(now: datetime | None = None) -> datetime:
+    from .scheduler import load_schedule
+
+    schedule = load_schedule()
+    slots = list(schedule.get("reel_slots") or schedule.get("routine_slots") or ["08:00", "10:00", "12:00", "14:00", "16:00", "18:00", "20:00", "22:00"])
+    return _next_free_slot(now, slots, min_lead_minutes=5)
 
 
 def schedule_draft_to_cloud(draft_id: int, publish_at: str | datetime) -> dict:
@@ -208,6 +223,35 @@ def schedule_reel_to_cloud(draft_id: int, publish_at: str | datetime) -> dict:
         return {"queue_id": queue_id, "queue_key": queue_key, "publish_at": item["publish_at"], "publish_at_utc": item["publish_at_utc"], "media_key": media_key, "bytes": video.stat().st_size, "bucket": cfg["bucket"]}
     finally:
         conn.close()
+
+
+def cancel_cloud_item(queue_id: str) -> dict:
+    """Cancel a scheduled queue item (Reel or carousel) before it publishes."""
+    cfg, s3 = _client()
+    key = f"queue/{queue_id}.json"
+    try:
+        item = json.loads(s3.get_object(Bucket=cfg["bucket"], Key=key)["Body"].read().decode("utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        raise RuntimeError(f"Queue item {queue_id} not found") from exc
+    if item.get("status") != "scheduled":
+        raise RuntimeError(f"Queue item {queue_id} is already {item.get('status')}")
+    item["status"] = "cancelled"
+    item["cancelled_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    item["cancel_reason"] = "cancelled by user" 
+    s3.put_object(Bucket=cfg["bucket"], Key=key, Body=json.dumps(item, ensure_ascii=False, indent=2).encode("utf-8"), ContentType="application/json")
+    draft_id = item.get("draft_id")
+    if draft_id:
+        config = load_sources_config()
+        conn = connect(config["settings"].get("db_path", "data/news.db"))
+        try:
+            conn.execute(
+                "UPDATE drafts SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = 'scheduled'",
+                (iso(utc_now()), draft_id),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+    return {"queue_id": queue_id, "draft_id": draft_id, "status": "cancelled", "publish_at": item.get("publish_at")}
 
 
 def sync_cloud_queue(conn=None) -> dict:

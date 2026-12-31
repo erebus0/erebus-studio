@@ -2,9 +2,14 @@
   "timezone": "Asia/Kolkata",
   "enabled": true,
   "routine_slots": [
-    "09:00",
-    "13:30",
-    "20:30"
+    "08:00",
+    "10:00",
+    "12:00",
+    "14:00",
+    "16:00",
+    "18:00",
+    "20:00",
+    "22:00"
   ],
   "event_day_slots": [
     "09:00",
@@ -14,6 +19,18 @@
   "event_dates": [],
   "grace_minutes": 45,
   "approval_lead_minutes": 45,
-  "max_posts_per_day": 3,
-  "notes": "Three daily slots (09:00, 13:30, 20:30 IST). Cloud queue picks the next free slot; Reels and carousels share the same ceiling. Producer runs at 07:30, 11:30, 18:30 IST."
+  "max_posts_per_day": 8,
+  "notes": "Reel-first auto-pilot: up to 8 Reels/day in 2-hour slots IST, always below the 10/day hard ceiling. Producer keeps 2 Reels queued ahead and schedules the next free slot. Carousels remain available manually.",
+  "reel_slots": [
+    "08:00",
+    "10:00",
+    "12:00",
+    "14:00",
+    "16:00",
+    "18:00",
+    "20:00",
+    "22:00"
+  ],
+  "reel_autopilot": true,
+  "reel_buffer": 2
 }

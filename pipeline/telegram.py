@@ -234,6 +234,18 @@ def handle_update(conn, update: dict) -> bool:
         _answer_callback(callback_id, "Unknown action.")
         return True
     action, raw_id = data.split(":", 1)
+    if action == "cancelq":
+        queue_id = raw_id.strip()
+        _answer_callback(callback_id, "Cancelling...")
+        try:
+            from .cloud_queue import cancel_cloud_item
+
+            res = cancel_cloud_item(queue_id)
+            _remove_keyboard(chat_id, message_id)
+            send_text(f"Cancelled scheduled post {queue_id} (draft #{res.get('draft_id')}). Nothing will publish.")
+        except Exception as exc:  # noqa: BLE001
+            send_text(f"Could not cancel {queue_id}: {type(exc).__name__}: {str(exc)[:180]}")
+        return True
     try:
         draft_id = int(raw_id)
     except ValueError:
