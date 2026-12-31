@@ -8,7 +8,8 @@ free Reel slot, and announced in Telegram with a one-tap Cancel button.
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+import re
+from datetime import datetime, timedelta, timezone
 
 from .cloud_queue import cancel_cloud_item, list_cloud_queue, next_reel_slot, schedule_reel_to_cloud, sync_cloud_queue
 from .collector import collect
@@ -45,6 +46,46 @@ def scheduled_reels() -> list[dict]:
     return out
 
 
+_STOP = {
+    "the", "a", "an", "and", "or", "of", "to", "in", "on", "for", "with", "after", "over", "from",
+    "at", "by", "as", "is", "are", "was", "were", "be", "been", "its", "it", "this", "that",
+    "new", "says", "said", "report", "reports", "reportedly", "up", "down", "out", "into", "about",
+    "more", "than", "will", "could", "may", "amid", "against", "not", "no", "his", "her", "their",
+    "they", "he", "she", "you", "your", "our", "we", "what", "why", "how", "when", "who", "where",
+    "which", "while", "also", "just", "now", "ai", "tech", "technology", "news",
+}
+
+
+def _tokens(text: str) -> set[str]:
+    return {tok for tok in re.findall(r"[a-z0-9]+", (text or "").lower()) if len(tok) > 2 and tok not in _STOP}
+
+
+def _is_duplicate(title: str, recent_titles: list[str]) -> str | None:
+    tokens = _tokens(title)
+    if not tokens:
+        return None
+    for other in recent_titles:
+        other_tokens = _tokens(other)
+        if not other_tokens:
+            continue
+        common = tokens & other_tokens
+        if len(common) >= 2 and (len(common) / min(len(tokens), len(other_tokens)) >= 0.34 or len(common) / len(tokens | other_tokens) >= 0.45):
+            return other
+    return None
+
+
+def _recent_titles(conn, hours: float = 72) -> list[str]:
+    since = iso(utc_now() - timedelta(hours=hours))
+    rows = conn.execute(
+        """SELECT s.title FROM drafts d JOIN stories s ON s.id = d.story_id
+           WHERE d.status IN ('draft','sent','approved','scheduled','published')
+             AND d.updated_at >= ?
+           ORDER BY d.id DESC LIMIT 60""",
+        (since,),
+    ).fetchall()
+    return [row["title"] for row in rows if row["title"]]
+
+
 def produce_autopilot_reel(*, buffer: int = 2, force: bool = False) -> dict:
     queued = scheduled_reels()
     if not force and len(queued) >= buffer:
@@ -68,18 +109,37 @@ def produce_autopilot_reel(*, buffer: int = 2, force: bool = False) -> dict:
             flush=True,
         )
 
-        story_ids = pick_story_ids(conn, limit=1, hours=48)
-        if not story_ids:
+        recent_titles = _recent_titles(conn, hours=72)
+        story_id = None
+        for candidate in pick_story_ids(conn, limit=25, hours=48):
+            row = conn.execute("SELECT title FROM stories WHERE id = ?", (candidate,)).fetchone()
+            candidate_title = row["title"] if row else ""
+            duplicate_of = _is_duplicate(candidate_title, recent_titles)
+            if duplicate_of:
+                print(f"Autopilot: skipping duplicate story {candidate} ({candidate_title[:80]}) ~ {duplicate_of[:80]}", flush=True)
+                conn.execute(
+                    "UPDATE stories SET status = 'duplicate', updated_at = ? WHERE id = ?",
+                    (iso(utc_now()), candidate),
+                )
+                conn.commit()
+                continue
+            story_id = candidate
+            break
+        if story_id is None:
             print("Autopilot: no eligible un-drafted story found.", flush=True)
             return {"status": "no_story"}
-        story_id = story_ids[0]
+
         draft_id, pack = create_draft(conn, story_id)
         headline = pack.get("headline") or ""
         print(f"Autopilot: created draft #{draft_id} for story {story_id}: {headline[:100]}", flush=True)
 
-        if pack.get("needs_more_info"):
+        sources = pack.get("sources") or []
+        summary_text = (pack.get("summary") or "").strip()
+        frames = (pack.get("reel_script") or {}).get("frames") or []
+        auto_ready = bool(headline and len(summary_text) >= 80 and len(sources) >= 2 and len(frames) >= 3 and (pack.get("caption") or "").strip())
+        if not auto_ready:
             msg_id = send_draft_message(conn, draft_id)
-            print(f"Autopilot: draft #{draft_id} needs more info; sent for manual review (msg {msg_id})", flush=True)
+            print(f"Autopilot: draft #{draft_id} did not meet auto-publish checks; sent for manual review (msg {msg_id})", flush=True)
             return {"status": "needs_review", "draft_id": draft_id, "story_id": story_id, "headline": headline}
 
         try:
